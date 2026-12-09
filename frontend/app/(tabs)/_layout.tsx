@@ -1,10 +1,11 @@
 /**
  * Layout de las pestañas principales.
  * Define la barra de navegación inferior (UI Kitten) con las pestañas
- * Inicio, Agenda, Horario y Ajustes, en ese orden.
+ * Inicio, Agenda, Horario y Ajustes, en ese orden. Si no hay sesión, redirige
+ * al inicio de sesión.
  */
 import { BottomNavigation, BottomNavigationTab } from "@ui-kitten/components";
-import { Tabs } from "expo-router";
+import { Redirect, Tabs } from "expo-router";
 import { StyleSheet } from "react-native";
 import {
   CalendarIcon,
@@ -12,8 +13,15 @@ import {
   PlannerIcon,
   SettingsIcon,
 } from "@/components/icons";
+import { useProteccionSesion } from "@/viewModels/auth/useProteccionSesion";
 
 export default function TabsLayout() {
+  const proteccion = useProteccionSesion();
+
+  if (proteccion === "esperar") return null;
+
+  if (proteccion === "iniciarSesion") return <Redirect href="/login" />;
+
   return (
     <Tabs
       screenOptions={{

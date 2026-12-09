@@ -32,9 +32,12 @@ export const esErrorApi = (error: unknown): error is ErrorApi =>
 
 /**
  * Indica si el error se debe a que no se pudo contactar al servidor:
- * - `TypeError`: fallo de red de `fetch` ("Network request failed").
+ * - `TypeError`: fallo de red de `fetch` ("Network request failed") o respuesta
+ *   exitosa que no es JSON (p. ej. un portal de Wi-Fi que intercepta la petición).
  * - `AbortError`: se agotó el tiempo de espera.
- * - `SyntaxError`: la respuesta no era JSON (p. ej. un portal de Wi-Fi).
+ *
+ * Una respuesta con error (4xx/5xx) que no sea JSON NO entra aquí: se convierte
+ * en un `ErrorApi` con su código (ver `solicitarJson`).
  *
  * @param error - Error capturado en un `catch`.
  * @returns `true` si no hubo una respuesta utilizable del servidor.
@@ -44,11 +47,7 @@ export const esErrorDeRed = (error: unknown): boolean => {
 
   const nombre = (error as { name?: unknown }).name;
 
-  return (
-    nombre === "TypeError" ||
-    nombre === "AbortError" ||
-    nombre === "SyntaxError"
-  );
+  return nombre === "TypeError" || nombre === "AbortError";
 };
 
 /**

@@ -1,9 +1,12 @@
 /**
  * Repositorio de la cola de sincronización.
  *
- * Cada cambio hecho en el dispositivo (crear, editar, seleccionar o eliminar
- * una agenda) deja una operación en esta cola. El motor de sincronización las
+ * Cada cambio hecho en el dispositivo (crear, editar, seleccionar o eliminar un
+ * registro) deja una operación en esta cola. El motor de sincronización las
  * envía al servidor en el mismo orden en que se hicieron.
+ *
+ * Una operación se identifica por la entidad a la que afecta (`agenda`,
+ * `semestre`...), la acción y el identificador LOCAL del registro.
  */
 import {
   ejecutarEnSerie,
@@ -11,21 +14,28 @@ import {
   type BaseDatos,
 } from "@/models/database/baseDatos";
 
-/** Tipos de operación que se pueden encolar. */
-export type TipoOperacion =
-  | "crearAgenda"
-  | "editarAgenda"
-  | "seleccionarAgenda"
-  | "eliminarAgenda";
+/** Entidades que se pueden sincronizar. */
+export type Entidad =
+  | "agenda"
+  | "semestre"
+  | "asignatura"
+  | "clase"
+  | "tarea"
+  | "examen"
+  | "recordatorio";
+
+/** Acciones que se pueden encolar. */
+export type Accion = "crear" | "editar" | "seleccionar" | "eliminar";
 
 /** Operación pendiente de enviar al servidor. */
 export interface OperacionPendiente {
   idOperacion: number;
   idUsuario: number;
-  tipo: TipoOperacion;
-  /** Identificador LOCAL de la agenda a la que se refiere. */
-  idAgenda: number;
-  /** Nombre (solo para crear y editar). */
+  entidad: Entidad;
+  accion: Accion;
+  /** Identificador LOCAL del registro al que se refiere. */
+  idLocal: number;
+  /** Nombre del registro (para crear y editar, y para los avisos al usuario). */
   nombre: string | null;
   intentos: number;
   ultimoError: string | null;
@@ -42,43 +52,47 @@ export const encolarOperacion = async (
   baseDatos: BaseDatos,
   operacion: {
     idUsuario: number;
-    tipo: TipoOperacion;
-    idAgenda: number;
+    entidad: Entidad;
+    accion: Accion;
+    idLocal: number;
     nombre?: string | null;
   },
 ): Promise<void> => {
   await baseDatos.runAsync(
-    `INSERT INTO colaSincronizacion (idUsuario, tipo, idAgenda, nombre)
-     VALUES (?, ?, ?, ?)`,
+    `INSERT INTO colaSincronizacion (idUsuario, entidad, accion, idLocal, nombre)
+     VALUES (?, ?, ?, ?, ?)`,
     [
       operacion.idUsuario,
-      operacion.tipo,
-      operacion.idAgenda,
+      operacion.entidad,
+      operacion.accion,
+      operacion.idLocal,
       operacion.nombre ?? null,
     ],
   );
 };
 
 /**
- * Busca una operación `crearAgenda` que aún no se haya enviado.
+ * Busca una operación de creación que aún no se haya enviado.
  *
  * @param baseDatos - Conexión.
- * @param idAgenda - Identificador local de la agenda.
+ * @param entidad - Entidad del registro.
+ * @param idLocal - Identificador local del registro.
  * @returns La operación pendiente o `null`.
  */
 export const buscarCreacionPendiente = async (
   baseDatos: BaseDatos,
-  idAgenda: number,
+  entidad: Entidad,
+  idLocal: number,
 ): Promise<OperacionPendiente | null> =>
   await baseDatos.getFirstAsync<OperacionPendiente>(
     `SELECT * FROM colaSincronizacion
-     WHERE tipo = 'crearAgenda' AND idAgenda = ?`,
-    [idAgenda],
+     WHERE accion = 'crear' AND entidad = ? AND idLocal = ?`,
+    [entidad, idLocal],
   );
 
 /**
  * Actualiza el nombre de una operación pendiente.
- * Se usa cuando se edita una agenda que todavía no se ha creado en el servidor.
+ * Se usa cuando se edita un registro que todavía no se ha creado en el servidor.
  *
  * @param baseDatos - Conexión (dentro de una transacción).
  * @param idOperacion - Operación a modificar.
@@ -96,18 +110,20 @@ export const actualizarNombreOperacion = async (
 };
 
 /**
- * Elimina todas las operaciones pendientes de una agenda.
+ * Elimina todas las operaciones pendientes de un registro.
  *
  * @param baseDatos - Conexión (dentro de una transacción).
- * @param idAgenda - Identificador local de la agenda.
+ * @param entidad - Entidad del registro.
+ * @param idLocal - Identificador local del registro.
  */
-export const eliminarOperacionesDeAgenda = async (
+export const eliminarOperacionesDeEntidad = async (
   baseDatos: BaseDatos,
-  idAgenda: number,
+  entidad: Entidad,
+  idLocal: number,
 ): Promise<void> => {
   await baseDatos.runAsync(
-    "DELETE FROM colaSincronizacion WHERE idAgenda = ?",
-    [idAgenda],
+    "DELETE FROM colaSincronizacion WHERE entidad = ? AND idLocal = ?",
+    [entidad, idLocal],
   );
 };
 
@@ -132,16 +148,17 @@ export const obtenerPrimeraOperacion = async (
 };
 
 /**
- * Cuenta las operaciones pendientes de un usuario.
+ * Cuenta las operaciones pendientes de un usuario usando una conexión dada
+ * (útil dentro de una transacción).
  *
+ * @param baseDatos - Conexión.
  * @param idUsuario - Usuario dueño de la cola.
  * @returns Número de operaciones sin enviar.
  */
-export const contarOperacionesPendientes = async (
+export const contarOperacionesPendientesEn = async (
+  baseDatos: BaseDatos,
   idUsuario: number,
 ): Promise<number> => {
-  const baseDatos = await obtenerBaseDatos();
-
   const fila = await baseDatos.getFirstAsync<{ total: number }>(
     "SELECT COUNT(*) AS total FROM colaSincronizacion WHERE idUsuario = ?",
     [idUsuario],
@@ -149,6 +166,17 @@ export const contarOperacionesPendientes = async (
 
   return fila?.total ?? 0;
 };
+
+/**
+ * Cuenta las operaciones pendientes de un usuario.
+ *
+ * @param idUsuario - Usuario dueño de la cola.
+ * @returns Número de operaciones sin enviar.
+ */
+export const contarOperacionesPendientes = async (
+  idUsuario: number,
+): Promise<number> =>
+  contarOperacionesPendientesEn(await obtenerBaseDatos(), idUsuario);
 
 /**
  * Elimina una operación de la cola (porque ya se envió o se descartó).

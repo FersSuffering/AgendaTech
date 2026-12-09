@@ -6,6 +6,9 @@ const pool = require("./config/database");
 
 const app = express();
 
+// Detrás de nginx: la IP real del cliente viene en X-Forwarded-For.
+app.set("trust proxy", 1);
+
 app.use(cors());
 app.use(express.json({ limit: "10kb" }));
 
@@ -37,6 +40,37 @@ app.use("/api/auth", require("./routes/authRoutes"));
 
 // Rutas de agendas (CRUD)
 app.use("/api/agendas", require("./routes/agendasRoutes"));
+
+// Ruta inexistente
+app.use((req, res) => {
+    res.status(404).json({
+        mensaje: "Ruta no encontrada."
+    });
+});
+
+// Manejador global de errores: siempre responde JSON (el cliente lo necesita
+// para distinguir un rechazo del servidor de un fallo de red).
+app.use((error, req, res, next) => {
+    if (res.headersSent) {
+        return next(error);
+    }
+
+    const estado = error.status || error.statusCode || 500;
+
+    if (estado >= 400 && estado < 500) {
+        return res.status(estado).json({
+            mensaje: error.type === "entity.too.large"
+                ? "La petición es demasiado grande."
+                : "Petición no válida."
+        });
+    }
+
+    console.error("Error no controlado:", error);
+
+    return res.status(500).json({
+        mensaje: "Error interno del servidor."
+    });
+});
 
 // Iniciar servidor
 const iniciarServidor = async () => {

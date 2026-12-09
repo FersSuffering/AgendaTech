@@ -4,6 +4,12 @@ const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const { enviarCorreo } = require("../utils/email");
 const {
+  mensajeBloqueoLogin,
+  minutosDeBloqueoLogin,
+  registrarLoginFallido,
+  limpiarBloqueoLogin,
+} = require("../utils/bloqueoLogin");
+const {
   mensajeBloqueo,
   mensajeBloqueoSolicitudes,
   minutosDeBloqueo,
@@ -47,9 +53,16 @@ const responderCodigoIncorrecto = async (res, correoNormalizado) => {
 // REGISTRO
 exports.registrar = async (req, res) => {
   try {
-    const { nombre, correo, password } = req.body;
+    const { nombre, correo, password } = req.body ?? {};
 
-    if (!nombre?.trim() || !correo?.trim() || !password) {
+    if (
+      typeof nombre !== "string" ||
+      typeof correo !== "string" ||
+      typeof password !== "string" ||
+      !nombre.trim() ||
+      !correo.trim() ||
+      !password
+    ) {
       return res.status(400).json({
         mensaje: "Todos los campos son obligatorios.",
       });
@@ -149,7 +162,7 @@ exports.registrar = async (req, res) => {
 // INICIO DE SESIÓN
 exports.login = async (req, res) => {
   try {
-    const { correo, password } = req.body;
+    const { correo, password } = req.body ?? {};
 
     if (
       typeof correo !== "string" ||
@@ -162,27 +175,59 @@ exports.login = async (req, res) => {
       });
     }
 
+    if (correo.trim().length > 100) {
+      return res.status(400).json({
+        mensaje: "El correo supera la longitud permitida.",
+      });
+    }
+
+    const correoNormalizado = correo.trim().toLowerCase();
+
+    // Mientras el correo esté bloqueado no se comprueba la contraseña.
+    const minutosBloqueo = await minutosDeBloqueoLogin(correoNormalizado);
+
+    if (minutosBloqueo > 0) {
+      return res.status(429).json({
+        mensaje: mensajeBloqueoLogin(minutosBloqueo),
+      });
+    }
+
     const [usuarios] = await pool.execute(
       `SELECT idUsuario, correo, contrasena, nombre, tipo
        FROM usuario
        WHERE correo = ?`,
-      [correo.trim().toLowerCase()],
+      [correoNormalizado],
     );
-
-    if (usuarios.length === 0) {
-      return res.status(401).json({
-        mensaje: "Correo o contraseña incorrectos.",
-      });
-    }
 
     const usuario = usuarios[0];
 
-    const passwordCorrecta = await bcrypt.compare(password, usuario.contrasena);
+    // Cuenta inexistente o contraseña incorrecta se tratan igual (y cuentan
+    // igual para el bloqueo) para no revelar qué correos están registrados.
+    const passwordCorrecta = usuario
+      ? await bcrypt.compare(password, usuario.contrasena)
+      : false;
 
     if (!passwordCorrecta) {
+      const fallo = await registrarLoginFallido(correoNormalizado);
+
+      if (fallo.bloqueado) {
+        return res.status(429).json({
+          mensaje: mensajeBloqueoLogin(fallo.minutos),
+        });
+      }
+
+      const n = fallo.restantes;
+
       return res.status(401).json({
-        mensaje: "Correo o contraseña incorrectos.",
+        mensaje: `Correo o contraseña incorrectos. Te quedan ${n} intento${n === 1 ? "" : "s"}.`,
       });
+    }
+
+    // Inicio correcto: se reinicia el contador de intentos fallidos.
+    try {
+      await limpiarBloqueoLogin(correoNormalizado);
+    } catch (error) {
+      console.error("Error limpiando el bloqueo de login:", error);
     }
 
     const token = jwt.sign(
@@ -192,7 +237,8 @@ exports.login = async (req, res) => {
       },
       process.env.JWT_SECRET,
       {
-        expiresIn: process.env.JWT_EXPIRES_IN || "2h",
+        algorithm: "HS256",
+        expiresIn: process.env.JWT_EXPIRES_IN || "5d",
       },
     );
 
@@ -249,7 +295,7 @@ exports.obtenerPerfil = async (req, res) => {
 // SOLICITUD DE RECUPERACIÓN DE CONTRASEÑA
 exports.recuperarPassword = async (req, res) => {
   try {
-    const { correo } = req.body;
+    const { correo } = req.body ?? {};
 
     if (
       typeof correo !== "string" ||
@@ -368,7 +414,7 @@ exports.recuperarPassword = async (req, res) => {
 // VERIFICAR CÓDIGO DE RECUPERACIÓN
 exports.verificarCodigoRecuperacion = async (req, res) => {
   try {
-    const { correo, codigo } = req.body;
+    const { correo, codigo } = req.body ?? {};
 
     if (
       typeof correo !== "string" ||
@@ -429,7 +475,7 @@ exports.restablecerPassword = async (req, res) => {
   let transaccionIniciada = false;
 
   try {
-    const { correo, codigo, nuevaPassword } = req.body;
+    const { correo, codigo, nuevaPassword } = req.body ?? {};
 
     if (
       typeof correo !== "string" ||

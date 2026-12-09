@@ -44,25 +44,73 @@ Module._load = function (request, ...resto) {
 };
 
 // ---------- Servidor simulado (reglas del backend real) ----------
+const norm = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase(); // MySQL: sin acentos ni mayúsculas
+const { URL_BASE_API } = require(path.join(BUILD, "constants/api.js"));
+const BASE_AGENDAS = `${URL_BASE_API}/api/agendas`;
+
 const servidor = {
   agendas: [], siguienteId: 1,
-  modo: "ok",            // ok | offline | 500 | 401
+  semestres: [], asignaturas: [], clases: [], tareas: [], examenes: [], recordatorios: [], sigIdJerarquia: 1,
+  modo: "ok",            // ok | offline | 500 | 401 | html413
   perderRespuestaUnaVez: false,
   peticiones: [],
-  reiniciar() { this.agendas = []; this.siguienteId = 1; this.modo = "ok"; this.perderRespuestaUnaVez = false; this.peticiones = []; },
+  reiniciar() {
+    this.agendas = []; this.siguienteId = 1; this.modo = "ok"; this.perderRespuestaUnaVez = false; this.peticiones = [];
+    this.semestres = []; this.asignaturas = []; this.clases = []; this.tareas = []; this.examenes = []; this.recordatorios = []; this.sigIdJerarquia = 1;
+  },
+  // Toda agenda nace con su "Semestre 1" activo (como el backend real).
   sembrar(idUsuario, nombre, estatus = 0) {
-    const a = { idAgenda: this.siguienteId++, idUsuario, nombre, estatus }; this.agendas.push(a); return a;
+    const a = { idAgenda: this.siguienteId++, idUsuario, nombre, estatus }; this.agendas.push(a);
+    this.semestres.push({ idSemestre: this.sigIdJerarquia++, idAgenda: a.idAgenda, nombre: "Semestre 1", estatus: 1, fechaInicio: "2026-01-01", fechaFin: "2026-07-01" });
+    return a;
+  },
+  semestreDe(idAgenda) { return this.semestres.find((x) => x.idAgenda === idAgenda); },
+  sembrarAsignatura(idSemestre, nombre, extra = {}) {
+    const x = { idAsignatura: this.sigIdJerarquia++, idSemestre, nombre, color: "#6035E8", profesor: null, aula: null, notas: null, ...extra }; this.asignaturas.push(x); return x;
+  },
+  sembrarClase(idAsignatura, extra = {}) {
+    const x = { idClase: this.sigIdJerarquia++, idAsignatura, dias: "Lunes,Miercoles", horaInicio: "07:00:00", horaFin: "08:00:00", repeticion: "Semanal", fechaBase: "2026-01-05", aula: null, nota: null, ...extra }; this.clases.push(x); return x;
+  },
+  sembrarTarea(idAsignatura, nombre, extra = {}) {
+    const x = { idTarea: this.sigIdJerarquia++, idAsignatura, nombre, fechaVencimiento: "2026-02-01", horaVencimiento: "23:59:00", prioridad: "Nula", estado: "En Progreso", nota: null, ...extra }; this.tareas.push(x); return x;
+  },
+  sembrarExamen(idAsignatura, nombre, extra = {}) {
+    const x = { idExamen: this.sigIdJerarquia++, idAsignatura, nombre, tipo: "Escrito", fechaVencimiento: "2026-03-01", horaVencimiento: "10:00:00", prioridad: "Alta", estado: "En Progreso", nota: null, ...extra }; this.examenes.push(x); return x;
+  },
+  sembrarRecordatorio(idAgenda, nombre, extra = {}) {
+    const x = { idRecordatorio: this.sigIdJerarquia++, idAgenda, nombre, color: "#4B75FF", repeticion: "Nula", fechaBase: "2026-02-10", horaVencimiento: "09:00:00", prioridad: "Nula", estado: "En Progreso", nota: null, ...extra }; this.recordatorios.push(x); return x;
+  },
+  completa(idAgenda) {
+    const sem = this.semestres.filter((x) => x.idAgenda === idAgenda); const ids = new Set(sem.map((x) => x.idSemestre));
+    const asig = this.asignaturas.filter((x) => ids.has(x.idSemestre)); const ia = new Set(asig.map((x) => x.idAsignatura));
+    const copia = (l) => l.map((x) => ({ ...x }));
+    return {
+      agenda: { ...this.agendas.find((x) => x.idAgenda === idAgenda) }, semestres: copia(sem), asignaturas: copia(asig),
+      clases: copia(this.clases.filter((x) => ia.has(x.idAsignatura))), tareas: copia(this.tareas.filter((x) => ia.has(x.idAsignatura))),
+      examenes: copia(this.examenes.filter((x) => ia.has(x.idAsignatura))), recordatorios: copia(this.recordatorios.filter((x) => x.idAgenda === idAgenda)),
+    };
+  },
+  borrarAgenda(idAgenda) {
+    const ids = new Set(this.semestres.filter((x) => x.idAgenda === idAgenda).map((x) => x.idSemestre));
+    const ia = new Set(this.asignaturas.filter((x) => ids.has(x.idSemestre)).map((x) => x.idAsignatura));
+    this.agendas = this.agendas.filter((x) => x.idAgenda !== idAgenda);
+    this.semestres = this.semestres.filter((x) => x.idAgenda !== idAgenda);
+    this.asignaturas = this.asignaturas.filter((x) => !ids.has(x.idSemestre));
+    for (const k of ["clases", "tareas", "examenes"]) this[k] = this[k].filter((x) => !ia.has(x.idAsignatura));
+    this.recordatorios = this.recordatorios.filter((x) => x.idAgenda !== idAgenda);
   },
 };
-const resp = (estado, cuerpo) => ({ ok: estado >= 200 && estado < 300, status: estado, json: async () => cuerpo });
+const resp = (estado, cuerpo) => ({ ok: estado >= 200 && estado < 300, status: estado, json: async () => cuerpo, text: async () => JSON.stringify(cuerpo) });
+const respHtml = (estado) => ({ ok: estado >= 200 && estado < 300, status: estado, text: async () => "<html><body>Error</body></html>" });
 
 global.fetch = async (url, opciones = {}) => {
   if (servidor.modo === "offline") throw new TypeError("Network request failed");
   const metodo = opciones.method || "GET";
-  const ruta = url.replace("http://192.168.100.52:3000/api/agendas", "");
+  const ruta = url.replace(BASE_AGENDAS, "");
   servidor.peticiones.push(`${metodo} ${ruta || "/"}`);
   if (servidor.modo === "500") return resp(500, { mensaje: "Error interno" });
   if (servidor.modo === "401") return resp(401, { mensaje: "Sesión inválida o expirada." });
+  if (servidor.modo === "html413" && metodo !== "GET") return respHtml(413);
   const auth = opciones.headers?.Authorization;
   const mUsuario = /^Bearer token-u(\d+)$/.exec(auth || "");
   if (!mUsuario) return resp(401, { mensaje: "No autorizado." });
@@ -77,21 +125,27 @@ global.fetch = async (url, opciones = {}) => {
     const nombre = (cuerpo.nombre || "").trim();
     if (!nombre) r = resp(400, { mensaje: "El nombre de la agenda es obligatorio." });
     // OJO: el backend real compara el nombre contra TODOS los usuarios.
-    else if (servidor.agendas.some((a) => a.nombre.toLowerCase() === nombre.toLowerCase())) r = resp(409, { mensaje: "Ya existe una agenda con ese nombre." });
-    else { const a = servidor.sembrar(idUsuario, nombre, 0); r = resp(201, { agenda: { ...a } }); }
+    else if (servidor.agendas.some((a) => norm(a.nombre) === norm(nombre))) r = resp(409, { mensaje: "Ya existe una agenda con ese nombre." });
+    else { const a = servidor.sembrar(idUsuario, nombre, 0); r = resp(201, { agenda: { ...a }, semestre: { ...servidor.semestreDe(a.idAgenda) } }); }
   } else {
-    const m = /^\/(\d+)(\/seleccionar)?$/.exec(ruta);
+    const m = /^\/(\d+)(\/seleccionar|\/completa)?$/.exec(ruta);
     const id = m && Number(m[1]);
     const agenda = m && propias().find((a) => a.idAgenda === id);
     if (!m || !agenda) r = resp(404, { mensaje: "Agenda no encontrada." });
+    else if (metodo === "GET" && m[2] === "/completa") r = resp(200, servidor.completa(id));
     else if (metodo === "PUT" && m[2]) { propias().forEach((a) => (a.estatus = 0)); agenda.estatus = 1; r = resp(200, { agenda: { ...agenda } }); }
     else if (metodo === "PUT") {
       const nombre = (cuerpo.nombre || "").trim();
-      if (servidor.agendas.some((a) => a.idAgenda !== id && a.idUsuario === idUsuario && a.nombre.toLowerCase() === nombre.toLowerCase())) r = resp(409, { mensaje: "Ya existe una agenda con ese nombre." });
+      if (servidor.agendas.some((a) => a.idAgenda !== id && a.idUsuario === idUsuario && norm(a.nombre) === norm(nombre))) r = resp(409, { mensaje: "Ya existe una agenda con ese nombre." });
       else { agenda.nombre = nombre; r = resp(200, { agenda: { ...agenda } }); }
     } else if (metodo === "DELETE") {
       if (propias().length <= 1) r = resp(400, { mensaje: "No puedes eliminar tu única agenda." });
-      else { servidor.agendas = servidor.agendas.filter((a) => a.idAgenda !== id); r = resp(200, { mensaje: "ok" }); }
+      else {
+        const eraActiva = agenda.estatus === 1;
+        servidor.borrarAgenda(id);
+        if (eraActiva) propias().sort((a, b) => b.idAgenda - a.idAgenda)[0].estatus = 1;   // el backend activa otra
+        r = resp(200, { mensaje: "ok" });
+      }
     }
   }
   if (servidor.perderRespuestaUnaVez && metodo === "POST") { servidor.perderRespuestaUnaVez = false; throw new TypeError("Network request failed"); }
@@ -102,20 +156,23 @@ global.fetch = async (url, opciones = {}) => {
 const repo = require(path.join(BUILD, "models/repositories/agendasRepository.js"));
 const cola = require(path.join(BUILD, "models/repositories/colaSincronizacionRepository.js"));
 const sesion = require(path.join(BUILD, "models/repositories/sesionRepository.js"));
-const { sincronizarAgendas } = require(path.join(BUILD, "models/services/sincronizacionService.js"));
+const { sincronizarDatos } = require(path.join(BUILD, "models/services/sincronizacionService.js"));
 const { obtenerBaseDatos } = require(path.join(BUILD, "models/database/baseDatos.js"));
-const { ErrorApi, esErrorApi, esErrorDeConexion } = require(path.join(BUILD, "models/services/errorApi.js"));
+const { ErrorApi, esErrorApi, esErrorDeConexion, esErrorDeRed } = require(path.join(BUILD, "models/services/errorApi.js"));
+const { solicitarJson } = require(path.join(BUILD, "models/services/http.js"));
+const { migraciones } = require(path.join(BUILD, "models/database/esquemaLocal.js"));
+const { DatabaseSync: BaseSqlite } = require("node:sqlite");
 
 const U = 1;
 const nombres = async () => (await repo.listarAgendasLocales(U)).map((a) => a.nombre);
 const activas = async () => (await repo.listarAgendasLocales(U)).filter((a) => a.estatus).map((a) => a.nombre);
 const nombresServidor = (u = U) => servidor.agendas.filter((a) => a.idUsuario === u).sort((a, b) => b.idAgenda - a.idAgenda).map((a) => a.nombre);
-const sync = () => sincronizarAgendas(U);
+const sync = () => sincronizarDatos(U);
 
 async function reiniciar() {
   servidor.reiniciar();
   const db = await obtenerBaseDatos();
-  await db.execAsync("DELETE FROM agenda; DELETE FROM colaSincronizacion; DELETE FROM sesion; DELETE FROM sqlite_sequence;");
+  await db.execAsync("DELETE FROM agenda; DELETE FROM colaSincronizacion; DELETE FROM sesion; DELETE FROM sqlite_sequence;");   // las demás tablas caen en cascada
   almacen.clear();
   almacen.set("agendaToken", `token-u${U}`);
 }
@@ -123,11 +180,11 @@ async function reiniciar() {
 const pruebas = [];
 const prueba = (nombre, fn) => pruebas.push({ nombre, fn });
 
-prueba("migración: user_version = 2 y tablas creadas", async () => {
+prueba("migración: user_version = 3 y tablas creadas", async () => {
   const db = await obtenerBaseDatos();
-  assert.equal((await db.getFirstAsync("PRAGMA user_version")).user_version, 2);
+  assert.equal((await db.getFirstAsync("PRAGMA user_version")).user_version, 3);
   const t = (await db.getAllAsync("SELECT name FROM sqlite_master WHERE type='table'")).map((x) => x.name);
-  for (const n of ["agenda", "sesion", "colaSincronizacion"]) assert.ok(t.includes(n), n);
+  for (const n of ["agenda", "sesion", "colaSincronizacion", "semestre", "asignatura", "clase", "tarea", "examen", "recordatorio"]) assert.ok(t.includes(n), n);
 });
 
 prueba("primer login en línea: la agenda del servidor se descarga", async () => {
@@ -174,7 +231,7 @@ prueba("crear y eliminar sin conexión una agenda nunca sincronizada → no se e
   assert.equal(await cola.contarOperacionesPendientes(U), 0);
   servidor.modo = "ok"; servidor.peticiones = [];
   await sync();
-  assert.deepEqual(servidor.peticiones, ["GET /"], "solo la descarga, sin POST/DELETE");
+  assert.ok(servidor.peticiones.length > 0 && servidor.peticiones.every((p) => p.startsWith("GET")), "solo la descarga, sin POST/PUT/DELETE");
   assert.deepEqual(await nombres(), ["Mi Agenda"]);
 });
 
@@ -216,7 +273,7 @@ prueba("el servidor rechaza una creación (409 por nombre de OTRO usuario): se d
   servidor.modo = "ok";
   const r = await sync();
   assert.equal(r.estado, "sincronizado"); assert.equal(r.pendientes, 0);
-  assert.equal(r.rechazadas.length, 1); assert.equal(r.rechazadas[0].nombreAgenda, "Gimnasio");
+  assert.equal(r.rechazadas.length, 1); assert.equal(r.rechazadas[0].nombre, "Gimnasio");
   assert.deepEqual(await nombres(), ["Mi Agenda"]);
 });
 
@@ -322,7 +379,7 @@ prueba("aislamiento por usuario: la cola y las agendas de otro usuario no se mez
   assert.equal(await cola.contarOperacionesPendientes(2), 0);
   assert.deepEqual((await repo.listarAgendasLocales(2)), []);
   almacen.set("agendaToken", "token-u2");                  // el usuario 2 inicia sesión en el mismo dispositivo
-  const r2 = await sincronizarAgendas(2);
+  const r2 = await sincronizarDatos(2);
   assert.equal(r2.estado, "sincronizado");
   assert.equal(await cola.contarOperacionesPendientes(U), 1, "no toca la cola del usuario 1");
   assert.deepEqual(await nombres(), ["De U1", "Mi Agenda"], "ni las agendas del usuario 1");
@@ -367,6 +424,209 @@ prueba("authService.obtenerPerfil: conserva el token sin red/5xx y lo borra solo
   assert.ok(esErrorApi(e) && e.estado === 401 && e.message === "No existe una sesión activa.");
   const ok = await (async () => { global.fetch = async () => resp(200, { usuario: { idUsuario: 1 } }); almacen.set("agendaToken", "tok"); try { return await auth.obtenerPerfil(); } finally { global.fetch = original; } })();
   assert.deepEqual(ok, { idUsuario: 1 });
+});
+
+
+// ============================ Etapas A-D: pruebas nuevas ============================
+
+const localesDe = async (tabla, extra = "") => (await (await obtenerBaseDatos()).getAllAsync(`SELECT * FROM ${tabla} ${extra}`));
+
+prueba("esquema local: clase y recordatorio usan fechaBase (igual que el servidor)", async () => {
+  const db = await obtenerBaseDatos();
+  for (const t of ["clase", "recordatorio"]) {
+    const cols = (await db.getAllAsync(`PRAGMA table_info(${t})`)).map((c) => c.name);
+    assert.ok(cols.includes("fechaBase"), `${t} sin fechaBase`);
+    assert.ok(!cols.includes("fechaVencimiento"), `${t} aún tiene fechaVencimiento`);
+  }
+  const colsT = (await db.getAllAsync("PRAGMA table_info(tarea)")).map((c) => c.name);
+  assert.ok(colsT.includes("fechaVencimiento"), "tarea conserva fechaVencimiento");
+});
+
+prueba("crear una agenda local crea su 'Semestre 1' activo en la misma transacción; al sincronizar se enlaza sin duplicar", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  servidor.modo = "offline";
+  const a = await repo.crearAgendaLocal(U, "Escuela");
+  let sem = await localesDe("semestre", `WHERE idAgenda = ${a.idAgenda}`);
+  assert.equal(sem.length, 1); assert.equal(sem[0].nombre, "Semestre 1"); assert.equal(sem[0].estatus, 1); assert.equal(sem[0].idServidor, null);
+  servidor.modo = "ok";
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado");
+  const idServidorAgenda = (await repo.obtenerAgendaPorId(a.idAgenda)).idServidor;
+  const semServidor = servidor.semestreDe(idServidorAgenda);
+  sem = await localesDe("semestre", `WHERE idAgenda = ${a.idAgenda}`);
+  assert.equal(sem.length, 1, "no se duplica");
+  assert.equal(sem[0].idServidor, semServidor.idSemestre, "queda enlazado con el del servidor");
+  assert.equal(servidor.semestres.filter((x) => x.idAgenda === idServidorAgenda).length, 1);
+});
+
+prueba("nombres únicos sin acentos ni mayúsculas (como MySQL): se rechazan localmente", async () => {
+  servidor.sembrar(U, "Matemáticas", 1); await sync();
+  await assert.rejects(repo.crearAgendaLocal(U, "matematicas"), /Ya existe una agenda con ese nombre/);
+  await assert.rejects(repo.crearAgendaLocal(U, "MATEMÁTICAS  "), /Ya existe/);
+  const b = await repo.crearAgendaLocal(U, "Fisica");
+  await assert.rejects(repo.editarAgendaLocal(U, b.idAgenda, "Matematicás"), /Ya existe/);
+  await repo.crearAgendaLocal(U, "Química");
+  await assert.rejects(repo.crearAgendaLocal(U, "quimica"), /Ya existe/);
+});
+
+prueba("descarga: la jerarquía de la agenda ACTIVA se guarda completa con ids del servidor", async () => {
+  const a = servidor.sembrar(U, "Escuela", 1); const otra = servidor.sembrar(U, "Otra", 0);
+  const sem = servidor.semestreDe(a.idAgenda);
+  const mate = servidor.sembrarAsignatura(sem.idSemestre, "Matemáticas", { profesor: "Ana", aula: "B2" });
+  const fis = servidor.sembrarAsignatura(sem.idSemestre, "Física");
+  servidor.sembrarClase(mate.idAsignatura, { dias: "Lunes,Jueves", aula: "A1" });
+  servidor.sembrarTarea(fis.idAsignatura, "Informe", { prioridad: "Alta" });
+  servidor.sembrarExamen(mate.idAsignatura, "Parcial 1", { tipo: "Practico" });
+  servidor.sembrarRecordatorio(a.idAgenda, "Pagar inscripción", { repeticion: "Mensual" });
+  // Datos de la agenda NO activa: no deben descargarse.
+  servidor.sembrarAsignatura(servidor.semestreDe(otra.idAgenda).idSemestre, "Historia");
+  servidor.peticiones = [];
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado");
+  assert.ok(servidor.peticiones.includes(`GET /${a.idAgenda}/completa`));
+  assert.ok(!servidor.peticiones.includes(`GET /${otra.idAgenda}/completa`), "solo la activa");
+  assert.deepEqual((await localesDe("asignatura", "ORDER BY nombre")).map((x) => x.nombre), ["Física", "Matemáticas"]);
+  const m = (await localesDe("asignatura")).find((x) => x.nombre === "Matemáticas");
+  assert.equal(m.idServidor, mate.idAsignatura); assert.equal(m.profesor, "Ana"); assert.equal(m.aula, "B2");
+  const cl = await localesDe("clase"); assert.equal(cl.length, 1); assert.equal(cl[0].dias, "Lunes,Jueves"); assert.equal(cl[0].idAsignatura, m.idAsignatura); assert.equal(cl[0].fechaBase, "2026-01-05");
+  const ta = await localesDe("tarea"); assert.equal(ta.length, 1); assert.equal(ta[0].prioridad, "Alta");
+  const ex = await localesDe("examen"); assert.equal(ex.length, 1); assert.equal(ex[0].tipo, "Practico");
+  const re = await localesDe("recordatorio"); assert.equal(re.length, 1); assert.equal(re[0].repeticion, "Mensual"); assert.equal(re[0].fechaBase, "2026-02-10");
+  const se = await localesDe("semestre"); assert.equal(se.length, 1); assert.equal(se[0].fechaInicio, "2026-01-01");
+});
+
+prueba("descarga: cambios del servidor (alta, renombre, intercambio de nombres, baja) conservan los ids locales", async () => {
+  const a = servidor.sembrar(U, "Escuela", 1); const sem = servidor.semestreDe(a.idAgenda);
+  const x = servidor.sembrarAsignatura(sem.idSemestre, "Uno"); const y = servidor.sembrarAsignatura(sem.idSemestre, "Dos");
+  const t = servidor.sembrarTarea(x.idAsignatura, "Tarea 1"); servidor.sembrarTarea(y.idAsignatura, "Tarea 2");
+  await sync();
+  const antes = await localesDe("asignatura"); const idLocalUno = antes.find((q) => q.nombre === "Uno").idAsignatura;
+  x.nombre = "Dos"; y.nombre = "Uno";                         // intercambio: no debe chocar con el índice único
+  servidor.sembrarClase(x.idAsignatura);                       // alta
+  servidor.tareas = servidor.tareas.filter((q) => q !== t);    // baja
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado");
+  const despues = await localesDe("asignatura");
+  assert.equal(despues.find((q) => q.idServidor === x.idAsignatura).nombre, "Dos");
+  assert.equal(despues.find((q) => q.idServidor === x.idAsignatura).idAsignatura, idLocalUno, "id local estable");
+  assert.equal((await localesDe("clase")).length, 1);
+  assert.deepEqual((await localesDe("tarea")).map((q) => q.nombre), ["Tarea 2"]);
+  servidor.asignaturas = servidor.asignaturas.filter((q) => q !== y);   // baja de asignatura: cae en cascada
+  servidor.tareas = [];
+  await sync();
+  assert.deepEqual((await localesDe("asignatura")).map((q) => q.nombre), ["Dos"]);
+  assert.equal((await localesDe("tarea")).length, 0);
+});
+
+prueba("cambiar la agenda activa descarga la jerarquía de la nueva", async () => {
+  const a = servidor.sembrar(U, "A", 1); const b = servidor.sembrar(U, "B", 0);
+  servidor.sembrarAsignatura(servidor.semestreDe(a.idAgenda).idSemestre, "DeA");
+  servidor.sembrarAsignatura(servidor.semestreDe(b.idAgenda).idSemestre, "DeB");
+  await sync();
+  assert.deepEqual((await localesDe("asignatura")).map((q) => q.nombre), ["DeA"]);
+  const B = (await repo.listarAgendasLocales(U)).find((q) => q.nombre === "B");
+  await repo.seleccionarAgendaLocal(U, B.idAgenda);
+  await sync();
+  assert.deepEqual((await localesDe("asignatura", "ORDER BY nombre")).map((q) => q.nombre), ["DeA", "DeB"], "lo ya descargado se conserva y se suma lo de la nueva");
+  assert.ok(servidor.peticiones.includes(`GET /${b.idAgenda}/completa`));
+});
+
+prueba("con operaciones pendientes no se descarga la jerarquía (no se pisa trabajo sin enviar)", async () => {
+  const a = servidor.sembrar(U, "A", 1); await sync();
+  servidor.sembrarAsignatura(servidor.semestreDe(a.idAgenda).idSemestre, "Nueva remota");
+  servidor.modo = "offline";
+  await repo.crearAgendaLocal(U, "Local");
+  servidor.modo = "500"; await sync();
+  assert.equal((await localesDe("asignatura")).length, 0);
+  servidor.modo = "ok"; await sync();
+  assert.deepEqual((await localesDe("asignatura")).map((q) => q.nombre), ["Nueva remota"]);
+});
+
+prueba("reconciliarJerarquia: una operación encolada mientras se descarga hace que se omita (sin perder el cambio)", async () => {
+  const a = servidor.sembrar(U, "A", 1); await sync();
+  const completa = servidor.completa(a.idAgenda);
+  await repo.crearAgendaLocal(U, "Mientras tanto");          // deja una operación en la cola
+  const jer = require(path.join(BUILD, "models/repositories/jerarquiaRepository.js"));
+  assert.equal(await jer.reconciliarJerarquia(U, a.idAgenda, completa), false);
+  assert.equal(await repo.reconciliarConServidor(U, [{ ...servidor.agendas[0] }]), false);
+  assert.deepEqual(await nombres(), ["Mientras tanto", "A"]);
+});
+
+prueba("migración 3: las operaciones que ya estaban en la cola se conservan con entidad y acción", async () => {
+  const d = new BaseSqlite(":memory:");
+  d.exec(migraciones[1]); d.exec(migraciones[2]);
+  d.exec(`INSERT INTO colaSincronizacion (idUsuario, tipo, idAgenda, nombre, intentos) VALUES
+    (1,'crearAgenda',10,'Nueva',0),(1,'editarAgenda',11,'Ed',2),(1,'seleccionarAgenda',12,NULL,0),(2,'eliminarAgenda',13,NULL,1)`);
+  d.exec(migraciones[3]);
+  const filas = d.prepare("SELECT idOperacion,idUsuario,entidad,accion,idLocal,nombre,intentos FROM colaSincronizacion ORDER BY idOperacion").all().map((f) => ({ ...f }));
+  assert.deepEqual(filas, [
+    { idOperacion: 1, idUsuario: 1, entidad: "agenda", accion: "crear", idLocal: 10, nombre: "Nueva", intentos: 0 },
+    { idOperacion: 2, idUsuario: 1, entidad: "agenda", accion: "editar", idLocal: 11, nombre: "Ed", intentos: 2 },
+    { idOperacion: 3, idUsuario: 1, entidad: "agenda", accion: "seleccionar", idLocal: 12, nombre: null, intentos: 0 },
+    { idOperacion: 4, idUsuario: 2, entidad: "agenda", accion: "eliminar", idLocal: 13, nombre: null, intentos: 1 },
+  ]);
+  assert.throws(() => d.exec("INSERT INTO colaSincronizacion (idUsuario, entidad, accion, idLocal) VALUES (1,'otra','crear',1)"));
+  assert.ok(d.prepare("SELECT name FROM sqlite_master WHERE name='ix_cola_usuario'").get());
+});
+
+prueba("una operación de una entidad sin manejador se descarta y no bloquea la cola", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  const db = await obtenerBaseDatos();
+  await db.runAsync("INSERT INTO colaSincronizacion (idUsuario, entidad, accion, idLocal) VALUES (?, 'semestre', 'crear', 1)", [U]);
+  await repo.crearAgendaLocal(U, "Detrás");
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado"); assert.equal(r.pendientes, 0);
+  assert.deepEqual(nombresServidor(), ["Detrás", "Mi Agenda"]);
+});
+
+prueba("http: un 4xx/5xx que NO es JSON (HTML de nginx) es ErrorApi con su código, no un fallo de red", async () => {
+  const original = global.fetch;
+  try {
+    for (const estado of [413, 502, 504]) {
+      global.fetch = async () => respHtml(estado);
+      const e = await solicitarJson("http://x/y", {}, "mensaje por defecto").catch((x) => x);
+      assert.ok(esErrorApi(e) && e.estado === estado, `estado ${estado}`);
+      assert.equal(esErrorDeRed(e), false);
+      assert.equal(e.message, estado >= 500 ? "El servidor no está disponible. Inténtalo más tarde." : "mensaje por defecto");
+    }
+    global.fetch = async () => respHtml(200);                  // portal de Wi-Fi: 200 con HTML
+    const e = await solicitarJson("http://x/y", {}, "m").catch((x) => x);
+    assert.equal(esErrorDeRed(e), true); assert.ok(!esErrorApi(e));
+    global.fetch = async () => resp(400, { mensaje: "Del servidor" });
+    assert.equal((await solicitarJson("http://x/y", {}, "m").catch((x) => x)).message, "Del servidor");
+  } finally { global.fetch = original; }
+});
+
+prueba("un 413 en HTML al crear se trata como rechazo (se descarta y se informa), no como 'sin conexión' eterno", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  await repo.crearAgendaLocal(U, "Demasiado");
+  servidor.modo = "html413";
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado"); assert.equal(r.pendientes, 0);
+  assert.equal(r.rechazadas.length, 1); assert.equal(r.rechazadas[0].entidad, "agenda"); assert.equal(r.rechazadas[0].accion, "crear");
+  assert.deepEqual(await nombres(), ["Mi Agenda"]);
+});
+
+prueba("authService: iniciar sesión guarda el token; registrar y recuperar usan JSON con tiempo límite; 429 llega con su mensaje", async () => {
+  const auth = require(path.join(BUILD, "models/services/authService.js"));
+  const original = global.fetch; const llamadas = [];
+  try {
+    global.fetch = async (url, op) => { llamadas.push({ url, op }); return resp(200, { token: "T1", usuario: { idUsuario: 5 }, mensaje: "ok" }); };
+    const d = await auth.iniciarSesion("a@b.com", "12345678");
+    assert.equal(d.token, "T1"); assert.equal(almacen.get("agendaToken"), "T1");
+    assert.ok(llamadas[0].op.signal, "lleva señal de cancelación (tiempo límite)");
+    assert.equal(JSON.parse(llamadas[0].op.body).password, "12345678");
+    await auth.registrarUsuario("Ana", "a@b.com", "12345678");
+    await auth.recuperarPassword("a@b.com"); await auth.verificarCodigoRecuperacion("a@b.com", "123456"); await auth.restablecerPassword("a@b.com", "123456", "nuevaPass1");
+    assert.deepEqual(llamadas.map((l) => l.url.split("/api/auth")[1]), ["/login", "/registro", "/recuperar", "/verificar-codigo", "/restablecer"]);
+    assert.ok(llamadas.every((l) => l.op.signal));
+    global.fetch = async () => resp(429, { mensaje: "Demasiados intentos fallidos." });
+    const e = await auth.iniciarSesion("a@b.com", "x").catch((x) => x);
+    assert.ok(esErrorApi(e) && e.estado === 429 && /Demasiados/.test(e.message));
+    global.fetch = async () => respHtml(502);
+    const e2 = await auth.iniciarSesion("a@b.com", "x").catch((x) => x);
+    assert.ok(esErrorApi(e2) && e2.estado === 502);
+  } finally { global.fetch = original; }
 });
 
 (async () => {

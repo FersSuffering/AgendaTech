@@ -1,16 +1,16 @@
 /**
  * ViewModel de la pestaña de inicio.
  *
- * Expone el estado de la sesión que necesita la vista para decidir si
- * muestra la bienvenida, no muestra nada (cargando) o redirige al login.
+ * Expone el nombre del usuario para la bienvenida. La protección por sesión
+ * (cargando / sin sesión) la hace el layout de las pestañas.
  */
 import { useAuth } from "@/viewModels/auth/authContext";
 
 export function useInicioViewModel() {
-  const { usuario, cargando } = useAuth();
+  const { usuario } = useAuth();
 
   /** Nombre del usuario autenticado (undefined si no hay sesión). */
   const nombreCompleto = usuario?.nombre;
 
-  return { usuario, cargando, nombreCompleto };
+  return { nombreCompleto };
 }

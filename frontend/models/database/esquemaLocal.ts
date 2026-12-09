@@ -14,7 +14,7 @@
  *   sin conexión se sincroniza. `eliminada` oculta un registro mientras el
  *   servidor confirma su eliminación.
  * - `colaSincronizacion`: operaciones hechas sin conexión pendientes de enviar,
- *   en el orden en que ocurrieron.
+ *   en el orden en que ocurrieron. Cada una indica entidad, acción e id local.
  *
  * Horario y calendario NO tienen tabla (igual que en el servidor):
  * - Horario de un semestre = las clases de las asignaturas de ese semestre.
@@ -34,11 +34,12 @@
  * - `horaFin` por defecto una hora después de `horaInicio`.
  *
  * Formatos: fechas `YYYY-MM-DD`, horas `HH:MM:SS`, días de clase en texto
- * separado por comas, en orden de semana y sin repetir (`Lunes,Miercoles`).
+ * ASCII separado por comas, en orden de semana y sin repetir
+ * (`Lunes,Miercoles`; igual que el `SET` del servidor).
  */
 
 /** Versión actual del esquema; se guarda en `PRAGMA user_version`. */
-export const versionEsquemaActual = 2;
+export const versionEsquemaActual = 3;
 
 /** Días de la semana válidos para una clase (versión 2 del esquema; no editar). */
 const diasSemanaV2 = [
@@ -119,9 +120,8 @@ export const migraciones: Record<number, string> = {
 
   /*
    * Versión 2: semestres, asignaturas, clases, tareas, exámenes y
-   * recordatorios. La cola de sincronización y la tabla `agenda` no cambian:
-   * la sincronización de estas tablas nuevas se agregará con una versión
-   * posterior (la cola necesitará un tipo de entidad).
+   * recordatorios. La tabla `agenda` no cambia. Los nombres de columna de
+   * fecha coinciden con los del servidor (`fechaBase` en clase y recordatorio).
    */
   2: `
     CREATE TABLE IF NOT EXISTS semestre (
@@ -178,8 +178,8 @@ export const migraciones: Record<number, string> = {
         CHECK (horaFin GLOB '${patronHora}'),
       repeticion TEXT NOT NULL DEFAULT 'Semanal'
         CHECK (repeticion IN (${valoresRepeticion})),
-      fechaVencimiento TEXT NOT NULL DEFAULT (date('now', 'localtime'))
-        CHECK (fechaVencimiento GLOB '${patronFecha}'),
+      fechaBase TEXT NOT NULL DEFAULT (date('now', 'localtime'))
+        CHECK (fechaBase GLOB '${patronFecha}'),
       aula TEXT,
       nota TEXT,
       eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1)),
@@ -247,8 +247,8 @@ export const migraciones: Record<number, string> = {
       color TEXT NOT NULL,
       repeticion TEXT NOT NULL DEFAULT 'Nula'
         CHECK (repeticion IN (${valoresRepeticion})),
-      fechaVencimiento TEXT NOT NULL DEFAULT (date('now', 'localtime'))
-        CHECK (fechaVencimiento GLOB '${patronFecha}'),
+      fechaBase TEXT NOT NULL DEFAULT (date('now', 'localtime'))
+        CHECK (fechaBase GLOB '${patronFecha}'),
       horaVencimiento TEXT NOT NULL DEFAULT '23:59:00'
         CHECK (horaVencimiento GLOB '${patronHora}'),
       prioridad TEXT NOT NULL DEFAULT 'Nula'
@@ -260,6 +260,51 @@ export const migraciones: Record<number, string> = {
     );
 
     CREATE INDEX IF NOT EXISTS ix_recordatorio_agenda_fecha
-      ON recordatorio (idAgenda, fechaVencimiento);
+      ON recordatorio (idAgenda, fechaBase);
+  `,
+
+  /*
+   * Versión 3: la cola de sincronización deja de ser solo de agendas. Cada
+   * operación indica la `entidad` (agenda, semestre, ...), la `accion` (crear,
+   * editar, seleccionar o eliminar) y el identificador LOCAL (`idLocal`) del
+   * registro. Las operaciones que ya estaban en la cola se conservan.
+   */
+  3: `
+    CREATE TABLE colaSincronizacionNueva (
+      idOperacion INTEGER PRIMARY KEY AUTOINCREMENT,
+      idUsuario INTEGER NOT NULL,
+      entidad TEXT NOT NULL CHECK (entidad IN (
+        'agenda', 'semestre', 'asignatura', 'clase', 'tarea', 'examen',
+        'recordatorio'
+      )),
+      accion TEXT NOT NULL CHECK (accion IN (
+        'crear', 'editar', 'seleccionar', 'eliminar'
+      )),
+      idLocal INTEGER NOT NULL,
+      nombre TEXT,
+      intentos INTEGER NOT NULL DEFAULT 0,
+      ultimoError TEXT,
+      creadaEn TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    INSERT INTO colaSincronizacionNueva
+      (idOperacion, idUsuario, entidad, accion, idLocal, nombre, intentos,
+       ultimoError, creadaEn)
+    SELECT idOperacion, idUsuario, 'agenda',
+           CASE tipo
+             WHEN 'crearAgenda' THEN 'crear'
+             WHEN 'editarAgenda' THEN 'editar'
+             WHEN 'seleccionarAgenda' THEN 'seleccionar'
+             ELSE 'eliminar'
+           END,
+           idAgenda, nombre, intentos, ultimoError, creadaEn
+    FROM colaSincronizacion;
+
+    DROP TABLE colaSincronizacion;
+
+    ALTER TABLE colaSincronizacionNueva RENAME TO colaSincronizacion;
+
+    CREATE INDEX IF NOT EXISTS ix_cola_usuario
+      ON colaSincronizacion (idUsuario, idOperacion);
   `,
 };

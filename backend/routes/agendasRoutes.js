@@ -12,6 +12,10 @@ router.get("/", agendasController.listarAgendas);
 // Crear agenda
 router.post("/", agendasController.crearAgenda);
 
+// Agenda con toda su jerarquía (semestres, asignaturas, clases, tareas,
+// exámenes y recordatorios) en una sola respuesta
+router.get("/:idAgenda/completa", agendasController.obtenerAgendaCompleta);
+
 // Controlador de selección
 router.put("/:idAgenda/seleccionar", agendasController.seleccionarAgenda);
 

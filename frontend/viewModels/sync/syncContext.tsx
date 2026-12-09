@@ -24,7 +24,7 @@ import React, {
 import { Alert, AppState } from "react-native";
 import { contarOperacionesPendientes } from "@/models/repositories/colaSincronizacionRepository";
 import {
-  sincronizarAgendas,
+  sincronizarDatos,
   type EstadoSincronizacion,
   type OperacionRechazada,
 } from "@/models/services/sincronizacionService";
@@ -55,8 +55,8 @@ const SyncContext = createContext<SyncContextType | undefined>(undefined);
 const avisarCambiosRechazados = (rechazadas: OperacionRechazada[]) => {
   const detalle = rechazadas
     .map((rechazo) =>
-      rechazo.nombreAgenda
-        ? `• "${rechazo.nombreAgenda}": ${rechazo.mensaje}`
+      rechazo.nombre
+        ? `• "${rechazo.nombre}": ${rechazo.mensaje}`
         : `• ${rechazo.mensaje}`,
     )
     .join("\n");
@@ -149,7 +149,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           break;
         }
 
-        const resultado = await sincronizarAgendas(id);
+        const resultado = await sincronizarDatos(id);
 
         setEstado(resultado.estado);
         setPendientes(resultado.pendientes);

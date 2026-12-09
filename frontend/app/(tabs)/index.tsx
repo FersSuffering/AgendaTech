@@ -1,23 +1,15 @@
 /**
  * Vista de inicio (pestaña "Inicio").
- * Muestra la bienvenida al usuario; si no hay sesión, redirige al login.
+ * Muestra la bienvenida al usuario. La protección por sesión la hace el
+ * layout de las pestañas.
  */
 import { Avatar, Text } from "@ui-kitten/components";
-import { Redirect } from "expo-router";
 import { SafeAreaView, StyleSheet, View } from "react-native";
 import { Color } from "@/constants/theme";
 import { useInicioViewModel } from "@/viewModels/tabs/useInicioViewModel";
 
 export default function InicioView() {
-  const { usuario, cargando, nombreCompleto } = useInicioViewModel();
-
-  if (cargando) {
-    return null;
-  }
-
-  if (!usuario) {
-    return <Redirect href="/login" />;
-  }
+  const { nombreCompleto } = useInicioViewModel();
 
   return (
     <SafeAreaView style={styles.contenedor}>

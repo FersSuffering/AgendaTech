@@ -37,7 +37,7 @@ export function useRegistrarViewModel() {
 
   /**
    * Valida el formulario y registra al usuario.
-   * Si es correcto, muestra un aviso y navega a la pantalla inicial.
+   * Si es correcto, muestra un aviso y lleva a la pantalla de inicio de sesión.
    * Si falla, muestra el mensaje de error.
    */
   const manejarRegistro = async () => {
@@ -90,7 +90,7 @@ export function useRegistrarViewModel() {
         [
           {
             text: "Continuar",
-            onPress: () => router.push("/"),
+            onPress: () => router.replace("/login"),
           },
         ],
       );

@@ -21,12 +21,17 @@ import {
 import {
   actualizarNombreOperacion,
   buscarCreacionPendiente,
+  contarOperacionesPendientesEn,
   encolarOperacion,
-  eliminarOperacionesDeAgenda,
+  eliminarOperacionesDeEntidad,
 } from "@/models/repositories/colaSincronizacionRepository";
+import { normalizarNombre } from "@/utils/texto";
 
 /** Mensaje cuando el nombre de la agenda ya existe (igual al del servidor). */
 const mensajeNombreDuplicado = "Ya existe una agenda con ese nombre.";
+
+/** Nombre del semestre que toda agenda nueva trae activo (igual al del servidor). */
+const nombreSemestreInicial = "Semestre 1";
 
 /** Fila de la tabla `agenda` tal como la devuelve SQLite. */
 interface FilaAgenda {
@@ -53,10 +58,12 @@ const aAgenda = (fila: FilaAgenda): Agenda => ({
 
 /**
  * Indica si el usuario ya tiene otra agenda (no eliminada) con ese nombre.
+ * Se compara sin acentos ni mayúsculas, igual que lo hace MySQL, para que el
+ * servidor no rechace después un nombre que la app aceptó sin conexión.
  *
  * @param baseDatos - Conexión.
  * @param idUsuario - Dueño de las agendas.
- * @param nombre - Nombre a buscar (sin distinguir mayúsculas).
+ * @param nombre - Nombre a buscar.
  * @param idAgendaExcluida - Agenda que se ignora (la que se está editando).
  */
 const existeNombre = async (
@@ -65,13 +72,17 @@ const existeNombre = async (
   nombre: string,
   idAgendaExcluida: number = -1,
 ): Promise<boolean> => {
-  const fila = await baseDatos.getFirstAsync(
-    `SELECT 1 FROM agenda
-     WHERE idUsuario = ? AND nombre = ? AND eliminada = 0 AND idAgenda <> ?`,
-    [idUsuario, nombre, idAgendaExcluida],
+  const objetivo = normalizarNombre(nombre);
+
+  const filas = await baseDatos.getAllAsync<{ nombre: string }>(
+    `SELECT nombre FROM agenda
+     WHERE idUsuario = ? AND eliminada = 0 AND idAgenda <> ?`,
+    [idUsuario, idAgendaExcluida],
   );
 
-  return fila !== null;
+  return filas.some(
+    (fila: { nombre: string }) => normalizarNombre(fila.nombre) === objetivo,
+  );
 };
 
 /**
@@ -153,6 +164,8 @@ export const obtenerAgendaPorId = async (
 
 /**
  * Crea una agenda en el dispositivo y la encola para enviarla al servidor.
+ * Igual que el servidor, toda agenda nace con un "Semestre 1" activo, creado
+ * en la misma transacción.
  *
  * @param idUsuario - Dueño de la agenda.
  * @param nombre - Nombre ya validado y sin espacios sobrantes.
@@ -179,10 +192,16 @@ export const crearAgendaLocal = (
 
       idAgenda = resultado.lastInsertRowId;
 
+      await baseDatos.runAsync(
+        "INSERT INTO semestre (idAgenda, nombre, estatus) VALUES (?, ?, 1)",
+        [idAgenda, nombreSemestreInicial],
+      );
+
       await encolarOperacion(baseDatos, {
         idUsuario,
-        tipo: "crearAgenda",
-        idAgenda,
+        entidad: "agenda",
+        accion: "crear",
+        idLocal: idAgenda,
         nombre,
       });
     });
@@ -222,6 +241,7 @@ export const editarAgendaLocal = (
 
       const creacionPendiente = await buscarCreacionPendiente(
         baseDatos,
+        "agenda",
         idAgenda,
       );
 
@@ -234,8 +254,9 @@ export const editarAgendaLocal = (
       } else {
         await encolarOperacion(baseDatos, {
           idUsuario,
-          tipo: "editarAgenda",
-          idAgenda,
+          entidad: "agenda",
+          accion: "editar",
+          idLocal: idAgenda,
           nombre,
         });
       }
@@ -271,8 +292,9 @@ export const seleccionarAgendaLocal = (
 
       await encolarOperacion(baseDatos, {
         idUsuario,
-        tipo: "seleccionarAgenda",
-        idAgenda,
+        entidad: "agenda",
+        accion: "seleccionar",
+        idLocal: idAgenda,
       });
     });
   });
@@ -316,7 +338,7 @@ export const eliminarAgendaLocal = (
       }
 
       if (agenda.idServidor === null) {
-        await eliminarOperacionesDeAgenda(baseDatos, idAgenda);
+        await eliminarOperacionesDeEntidad(baseDatos, "agenda", idAgenda);
         await baseDatos.runAsync("DELETE FROM agenda WHERE idAgenda = ?", [
           idAgenda,
         ]);
@@ -330,8 +352,10 @@ export const eliminarAgendaLocal = (
 
       await encolarOperacion(baseDatos, {
         idUsuario,
-        tipo: "eliminarAgenda",
-        idAgenda,
+        entidad: "agenda",
+        accion: "eliminar",
+        idLocal: idAgenda,
+        nombre: agenda.nombre,
       });
     });
   });
@@ -367,14 +391,18 @@ export const garantizarUnaAgendaActiva = async (
 // ---------------------------------------------------------------------------
 
 /**
- * Guarda el identificador que el servidor asignó a una agenda creada sin conexión.
+ * Guarda el identificador que el servidor asignó a una agenda creada sin
+ * conexión y, si el servidor lo informa, el de su "Semestre 1" inicial (el que
+ * se creó localmente junto con la agenda).
  *
  * @param idAgenda - Identificador local.
- * @param idServidor - Identificador asignado por el servidor.
+ * @param idServidor - Identificador asignado por el servidor a la agenda.
+ * @param idSemestreServidor - Identificador asignado al semestre inicial.
  */
 export const asignarIdServidor = (
   idAgenda: number,
   idServidor: number,
+  idSemestreServidor: number | null = null,
 ): Promise<void> =>
   ejecutarEnSerie(async () => {
     const baseDatos = await obtenerBaseDatos();
@@ -389,6 +417,23 @@ export const asignarIdServidor = (
       await baseDatos.runAsync(
         "UPDATE agenda SET idServidor = ? WHERE idAgenda = ?",
         [idServidor, idAgenda],
+      );
+
+      if (idSemestreServidor === null) return;
+
+      await baseDatos.runAsync("DELETE FROM semestre WHERE idServidor = ?", [
+        idSemestreServidor,
+      ]);
+
+      await baseDatos.runAsync(
+        `UPDATE semestre SET idServidor = ?
+         WHERE idSemestre = (
+           SELECT idSemestre FROM semestre
+           WHERE idAgenda = ? AND idServidor IS NULL
+           ORDER BY idSemestre
+           LIMIT 1
+         )`,
+        [idSemestreServidor, idAgenda],
       );
     });
   });
@@ -444,7 +489,7 @@ export const descartarAgendaNoSincronizada = (
     const baseDatos = await obtenerBaseDatos();
 
     await baseDatos.withTransactionAsync(async () => {
-      await eliminarOperacionesDeAgenda(baseDatos, idAgenda);
+      await eliminarOperacionesDeEntidad(baseDatos, "agenda", idAgenda);
       await baseDatos.runAsync("DELETE FROM agenda WHERE idAgenda = ?", [
         idAgenda,
       ]);
@@ -453,8 +498,10 @@ export const descartarAgendaNoSincronizada = (
 
 /**
  * Alinea las agendas locales con la lista del servidor.
- * Solo debe llamarse cuando NO quedan operaciones pendientes, para no pisar
- * cambios que aún no se enviaron. El servidor es la fuente de verdad:
+ * Solo se aplica cuando NO quedan operaciones pendientes, para no pisar
+ * cambios que aún no se enviaron: se comprueba dentro de la misma transacción
+ * (las escrituras van en serie), así que un cambio hecho mientras se descargaba
+ * la lista nunca se pierde. El servidor es la fuente de verdad:
  * - Se actualizan nombre y estado de las agendas que ya existen (conservando
  *   su identificador local para que la interfaz no pierda referencias).
  * - Se agregan las agendas nuevas (p. ej. creadas desde otro dispositivo).
@@ -462,15 +509,23 @@ export const descartarAgendaNoSincronizada = (
  *
  * @param idUsuario - Dueño de las agendas.
  * @param agendasServidor - Lista completa devuelta por el servidor.
+ * @returns `true` si se aplicó; `false` si había cambios pendientes y se omitió.
  */
 export const reconciliarConServidor = (
   idUsuario: number,
   agendasServidor: Agenda[],
-): Promise<void> =>
+): Promise<boolean> =>
   ejecutarEnSerie(async () => {
     const baseDatos = await obtenerBaseDatos();
+    let aplicada = false;
 
     await baseDatos.withTransactionAsync(async () => {
+      if ((await contarOperacionesPendientesEn(baseDatos, idUsuario)) > 0) {
+        return;
+      }
+
+      aplicada = true;
+
       const locales = await baseDatos.getAllAsync<FilaAgenda>(
         "SELECT * FROM agenda WHERE idUsuario = ?",
         [idUsuario],
@@ -536,4 +591,6 @@ export const reconciliarConServidor = (
         }
       }
     });
+
+    return aplicada;
   });

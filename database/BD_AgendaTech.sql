@@ -1,11 +1,11 @@
 -- =====================================================================
 -- AgendaTech - esquema MySQL 8.4
 -- Solo caracteres ASCII: sin enie ni acentos en nombres, valores ni
--- comentarios. La app muestra los textos con acento mediante un mapeo.
+-- comentarios (por ejemplo los dias son 'Miercoles' y 'Sabado'). La app
+-- muestra los textos con acento mediante un mapeo.
 --
 -- Jerarquia (todo se borra en cascada hacia abajo):
---   usuario -> agenda -> semestre -> asignatura -> clase / tarea / examen
---                     -> recordatorio
+--   usuario -> agenda -> semestre -> asignatura -> clase / tarea / examen -> recordatorio
 --
 -- Horario y calendario NO tienen tabla propia:
 --   * Horario de un semestre = las clases de sus asignaturas.
@@ -19,8 +19,9 @@
 -- activo, horaFin por defecto una hora despues de horaInicio.
 -- =====================================================================
 
-create database if not exists `AgendaTech`;
-use `AgendaTech`;
+-- No se crea ni se selecciona la base: docker compose ya la crea con el nombre
+-- de DB_NAME y ejecuta este script dentro de ella (solo la primera vez, con el
+-- volumen vacio). Para recrearla: docker compose down -v
 
 -- TABLA USUARIO
 create table if not exists usuario (
@@ -55,6 +56,17 @@ create table if not exists bloqueoRecuperacion (
     solicitudes int not null default 0,
     ultimaSolicitud datetime null,
     bloqueoSolicitudHasta datetime null
+);
+
+-- TABLA BLOQUEO DE LOGIN
+-- Limita por correo (exista o no el usuario, para no revelar correos):
+-- 3 inicios de sesion fallidos -> bloqueo de 60 minutos. El contador caduca
+-- si pasan 60 minutos sin fallar otra vez y se borra al iniciar sesion bien.
+create table if not exists bloqueoLogin (
+    correo varchar(100) primary key,
+    intentos int not null default 0,
+    ultimoIntento datetime null,
+    bloqueadoHasta datetime null
 );
 
 -- TABLA AGENDA
@@ -115,7 +127,7 @@ create table if not exists asignatura (
 
 -- TABLA CLASE (conforma el horario del semestre)
 -- dias: uno o varios, sin repetir (SET lo garantiza).
--- fechaVencimiento es la FECHA BASE: la repeticion se cuenta desde ese dia
+-- FECHA BASE: la repeticion se cuenta desde ese dia
 -- (cada semana, mes, seis meses o ano). Las clases terminan en
 -- semestre.fechaFin. horaFin por defecto es 08:00 (una hora despues del
 -- inicio por defecto); si la app manda otra horaInicio debe mandar horaFin.
@@ -128,7 +140,7 @@ create table if not exists clase (
     horaFin time not null default '08:00:00',
     repeticion enum('Nula', 'Diaria', 'Semanal', 'Mensual', 'Semestral', 'Anual')
         not null default 'Semanal',
-    fechaVencimiento date not null default (current_date),
+    fechaBase date not null default (current_date),
     aula varchar(50) null,
     nota text null,
 
@@ -149,7 +161,7 @@ create table if not exists tarea (
     fechaVencimiento date not null default (current_date),
     horaVencimiento time not null default '23:59:00',
     prioridad enum('Alta', 'Media', 'Baja', 'Nula') not null default 'Nula',
-    estado enum('En Progreso', 'Completado', 'Archivado') not null default 'En Progreso',
+    estado enum('Pendiente', 'Hecho', 'Archivado') not null default 'Pendiente',
     nota text null,
 
     foreign key (idAsignatura) references asignatura(idAsignatura)
@@ -167,7 +179,7 @@ create table if not exists examen (
     fechaVencimiento date not null default (current_date),
     horaVencimiento time not null default '23:59:00',
     prioridad enum('Alta', 'Media', 'Baja', 'Nula') not null default 'Nula',
-    estado enum('En Progreso', 'Completado', 'Archivado') not null default 'En Progreso',
+    estado enum('Pendiente', 'Hecho', 'Archivado') not null default 'Pendiente',
     nota text null,
 
     foreign key (idAsignatura) references asignatura(idAsignatura)
@@ -177,7 +189,6 @@ create table if not exists examen (
 );
 
 -- TABLA RECORDATORIO (independiente de asignaturas; cuelga de la agenda)
--- fechaVencimiento es la FECHA BASE de la repeticion.
 create table if not exists recordatorio (
     idRecordatorio int auto_increment primary key,
     idAgenda int not null,
@@ -185,19 +196,14 @@ create table if not exists recordatorio (
     color varchar(20) not null,
     repeticion enum('Nula', 'Diaria', 'Semanal', 'Mensual', 'Semestral', 'Anual')
         not null default 'Nula',
-    fechaVencimiento date not null default (current_date),
+    fechaBase date not null default (current_date),
     horaVencimiento time not null default '23:59:00',
     prioridad enum('Alta', 'Media', 'Baja', 'Nula') not null default 'Nula',
-    estado enum('En Progreso', 'Completado', 'Archivado') not null default 'En Progreso',
+    estado enum('Pendiente', 'Hecho', 'Archivado') not null default 'Pendiente',
     nota text null,
 
     foreign key (idAgenda) references agenda(idAgenda)
         on delete cascade on update cascade,
 
-    index ix_recordatorio_agenda_fecha (idAgenda, fechaVencimiento)
+    index ix_recordatorio_agenda_fecha (idAgenda, fechaBase)
 );
-
--- -- CONSULTAS -- --
-
-select * from usuario;
-select * from agenda;

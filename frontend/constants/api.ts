@@ -1,10 +1,16 @@
 /**
  * Configuración de la API.
  *
- * Cambia SOLO esta línea cuando cambie la dirección del servidor.
+ * La dirección del servidor se toma de la variable `EXPO_PUBLIC_API_URL`
+ * (archivo `frontend/.env`, ver `.env.example`). Si no existe, se usa el valor
+ * de respaldo de abajo.
  * - Desarrollo (Expo Go): IP de tu PC en la red Wi-Fi, sin puerto (nginx usa el 80).
- * - Producción (iOS nativo): URL con HTTPS, por ejemplo "https://api.tudominio.com".
+ * - Producción: URL del servidor, idealmente con HTTPS.
+ *
+ * Tras cambiar el archivo `.env`, reinicia Expo con `npx expo start -c`.
  */
 
-
-export const URL_BASE_API = "http://192.168.100.52";
+/** URL base del servidor, sin diagonal final. */
+export const URL_BASE_API: string = (
+  process.env.EXPO_PUBLIC_API_URL ?? "http://192.168.100.52"
+).replace(/\/+$/, "");

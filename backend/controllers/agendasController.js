@@ -30,7 +30,7 @@ exports.listarAgendas = async (req, res) => {
 exports.crearAgenda = async (req, res) => {
   try {
     const idUsuario = req.usuario.idUsuario;
-    const { nombre } = req.body;
+    const { nombre } = req.body ?? {};
 
     if (typeof nombre !== "string" || !nombre.trim()) {
       return res.status(400).json({
@@ -62,6 +62,7 @@ exports.crearAgenda = async (req, res) => {
 
     const conexion = await pool.getConnection();
     let resultado;
+    let semestre;
 
     try {
       await conexion.beginTransaction();
@@ -73,11 +74,22 @@ exports.crearAgenda = async (req, res) => {
       );
 
       // Toda agenda debe tener siempre un semestre activo.
-      await conexion.execute(
+      const [insercionSemestre] = await conexion.execute(
         `INSERT INTO semestre (idAgenda, nombre, estatus)
          VALUES (?, 'Semestre 1', 1)`,
         [resultado.insertId],
       );
+
+      // El cliente guarda el semestre inicial que crea sin conexión y necesita
+      // su identificador para no duplicarlo al sincronizar.
+      const [semestres] = await conexion.execute(
+        `SELECT idSemestre, idAgenda, nombre, estatus, fechaInicio, fechaFin
+         FROM semestre
+         WHERE idSemestre = ?`,
+        [insercionSemestre.insertId],
+      );
+
+      semestre = semestres[0];
 
       await conexion.commit();
     } catch (error) {
@@ -95,6 +107,7 @@ exports.crearAgenda = async (req, res) => {
         nombre: nombreLimpio,
         estatus: 0,
       },
+      semestre,
     });
   } catch (error) {
     console.error("Error creando agenda:", error);
@@ -191,7 +204,7 @@ exports.editarAgenda = async (req, res) => {
   try {
     const idUsuario = req.usuario.idUsuario;
     const { idAgenda } = req.params;
-    const { nombre } = req.body;
+    const { nombre } = req.body ?? {};
 
     if (!Number.isInteger(Number(idAgenda)) || Number(idAgenda) <= 0) {
       return res.status(400).json({
@@ -226,7 +239,7 @@ exports.editarAgenda = async (req, res) => {
       });
     }
 
-    const [resultado] = await pool.execute(
+    await pool.execute(
       `UPDATE agenda
        SET nombre = ?
        WHERE idAgenda = ? AND idUsuario = ?`,
@@ -267,9 +280,95 @@ exports.eliminarAgenda = async (req, res) => {
       });
     }
 
-    // Verificar que pertenezca al usuario
+    const conexion = await pool.getConnection();
+
+    try {
+      await conexion.beginTransaction();
+
+      // Se bloquean TODAS las agendas del usuario: dos eliminaciones
+      // simultáneas se atienden una tras otra y la regla de "al menos una
+      // agenda" no se puede saltar.
+      const [agendas] = await conexion.execute(
+        `SELECT idAgenda, estatus
+         FROM agenda
+         WHERE idUsuario = ?
+         ORDER BY idAgenda DESC
+         FOR UPDATE`,
+        [idUsuario],
+      );
+
+      const agenda = agendas.find((a) => a.idAgenda === Number(idAgenda));
+
+      if (!agenda) {
+        await conexion.rollback();
+
+        return res.status(404).json({
+          mensaje: "Agenda no encontrada.",
+        });
+      }
+
+      // Evitar eliminar la última agenda del usuario
+      if (agendas.length <= 1) {
+        await conexion.rollback();
+
+        return res.status(400).json({
+          mensaje: "No puedes eliminar tu única agenda.",
+        });
+      }
+
+      await conexion.execute(
+        `DELETE FROM agenda
+         WHERE idAgenda = ? AND idUsuario = ?`,
+        [idAgenda, idUsuario],
+      );
+
+      // Si era la activa, el usuario no puede quedarse sin agenda activa:
+      // se activa la más reciente de las que quedan.
+      if (Number(agenda.estatus) === 1) {
+        const reemplazo = agendas.find((a) => a.idAgenda !== Number(idAgenda));
+
+        await conexion.execute(
+          `UPDATE agenda
+           SET estatus = 1
+           WHERE idAgenda = ? AND idUsuario = ?`,
+          [reemplazo.idAgenda, idUsuario],
+        );
+      }
+
+      await conexion.commit();
+    } catch (error) {
+      await conexion.rollback();
+      throw error;
+    } finally {
+      conexion.release();
+    }
+
+    return res.json({
+      mensaje: "Agenda eliminada correctamente.",
+    });
+  } catch (error) {
+    console.error("Error eliminando agenda:", error);
+
+    return res.status(500).json({
+      mensaje: "Error al eliminar la agenda.",
+    });
+  }
+};
+
+// OBTENER UNA AGENDA CON TODA SU JERARQUÍA (descarga de la app)
+exports.obtenerAgendaCompleta = async (req, res) => {
+  try {
+    const idUsuario = req.usuario.idUsuario;
+    const { idAgenda } = req.params;
+
+    if (!Number.isInteger(Number(idAgenda)) || Number(idAgenda) <= 0) {
+      return res.status(400).json({
+        mensaje: "El ID de la agenda no es válido.",
+      });
+    }
+
     const [agendas] = await pool.execute(
-      `SELECT idAgenda
+      `SELECT idAgenda, idUsuario, nombre, estatus
        FROM agenda
        WHERE idAgenda = ? AND idUsuario = ?`,
       [idAgenda, idUsuario],
@@ -281,34 +380,84 @@ exports.eliminarAgenda = async (req, res) => {
       });
     }
 
-    // Evitar eliminar la última agenda del usuario
-    const [cantidad] = await pool.execute(
-      `SELECT COUNT(*) AS total
-       FROM agenda
-       WHERE idUsuario = ?`,
-      [idUsuario],
+    const [semestres] = await pool.execute(
+      `SELECT idSemestre, idAgenda, nombre, estatus, fechaInicio, fechaFin
+       FROM semestre
+       WHERE idAgenda = ?
+       ORDER BY idSemestre`,
+      [idAgenda],
     );
 
-    if (cantidad[0].total <= 1) {
-      return res.status(400).json({
-        mensaje: "No puedes eliminar tu única agenda.",
-      });
-    }
+    const [asignaturas] = await pool.execute(
+      `SELECT a.idAsignatura, a.idSemestre, a.nombre, a.color,
+              a.profesor, a.aula, a.notas
+       FROM asignatura a
+       INNER JOIN semestre s ON s.idSemestre = a.idSemestre
+       WHERE s.idAgenda = ?
+       ORDER BY a.idAsignatura`,
+      [idAgenda],
+    );
 
-    const [resultado] = await pool.execute(
-      `DELETE FROM agenda
-       WHERE idAgenda = ? AND idUsuario = ?`,
-      [idAgenda, idUsuario],
+    // CAST: el SET de días llega como texto separado por comas ("Lunes,Jueves").
+    const [clases] = await pool.execute(
+      `SELECT c.idClase, c.idAsignatura, CAST(c.dias AS CHAR) AS dias,
+              c.horaInicio, c.horaFin, c.repeticion, c.fechaBase,
+              c.aula, c.nota
+       FROM clase c
+       INNER JOIN asignatura a ON a.idAsignatura = c.idAsignatura
+       INNER JOIN semestre s ON s.idSemestre = a.idSemestre
+       WHERE s.idAgenda = ?
+       ORDER BY c.idClase`,
+      [idAgenda],
+    );
+
+    const [tareas] = await pool.execute(
+      `SELECT t.idTarea, t.idAsignatura, t.nombre, t.fechaVencimiento,
+              t.horaVencimiento, t.prioridad, t.estado, t.nota
+       FROM tarea t
+       INNER JOIN asignatura a ON a.idAsignatura = t.idAsignatura
+       INNER JOIN semestre s ON s.idSemestre = a.idSemestre
+       WHERE s.idAgenda = ?
+       ORDER BY t.idTarea`,
+      [idAgenda],
+    );
+
+    const [examenes] = await pool.execute(
+      `SELECT e.idExamen, e.idAsignatura, e.nombre, e.tipo,
+              e.fechaVencimiento, e.horaVencimiento, e.prioridad,
+              e.estado, e.nota
+       FROM examen e
+       INNER JOIN asignatura a ON a.idAsignatura = e.idAsignatura
+       INNER JOIN semestre s ON s.idSemestre = a.idSemestre
+       WHERE s.idAgenda = ?
+       ORDER BY e.idExamen`,
+      [idAgenda],
+    );
+
+    const [recordatorios] = await pool.execute(
+      `SELECT idRecordatorio, idAgenda, nombre, color, repeticion,
+              fechaBase, horaVencimiento, prioridad, estado, nota
+       FROM recordatorio
+       WHERE idAgenda = ?
+       ORDER BY idRecordatorio`,
+      [idAgenda],
     );
 
     return res.json({
-      mensaje: "Agenda eliminada correctamente.",
+      mensaje: "Agenda obtenida correctamente.",
+      agenda: agendas[0],
+      semestres,
+      asignaturas,
+      clases,
+      tareas,
+      examenes,
+      recordatorios,
     });
   } catch (error) {
-    console.error("Error eliminando agenda:", error);
+    console.error("Error obteniendo la agenda completa:", error);
 
     return res.status(500).json({
-      mensaje: "Error al eliminar la agenda.",
+      mensaje: "Error al obtener los datos de la agenda.",
     });
   }
 };

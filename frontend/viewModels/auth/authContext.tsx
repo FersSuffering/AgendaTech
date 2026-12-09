@@ -18,14 +18,15 @@ import {
 } from "@/models/repositories/sesionRepository";
 import * as authService from "@/models/services/authService";
 import { esErrorDeConexion } from "@/models/services/errorApi";
+import type { PerfilUsuario } from "@/models/usuario";
 
 /** Valor que el contexto de autenticación comparte con las vistas. */
 interface AuthContextType {
-  usuario: any;
+  usuario: PerfilUsuario | null;
   nombreCompleto: string;
   cargando: boolean;
   correo: string;
-  actualizarUsuario: (usuario: any) => void;
+  actualizarUsuario: (usuario: PerfilUsuario | null) => void;
   iniciarSesion: (correo: string, password: string) => Promise<void>;
   cerrarSesion: () => Promise<void>;
 }
@@ -38,7 +39,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
  *
  * @param perfil - Perfil devuelto por el servidor.
  */
-const guardarPerfilSinInterrumpir = async (perfil: any) => {
+const guardarPerfilSinInterrumpir = async (perfil: PerfilUsuario) => {
   try {
     await guardarPerfil(perfil);
   } catch (error) {
@@ -53,7 +54,7 @@ const guardarPerfilSinInterrumpir = async (perfil: any) => {
  * @param props.children - Componentes que tendrán acceso al contexto.
  */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [usuario, setUsuario] = useState<any>(null);
+  const [usuario, setUsuario] = useState<PerfilUsuario | null>(null);
   const [nombreCompleto, setNombreCompleto] = useState("");
   const [cargando, setCargando] = useState(true);
   const [correo, setCorreo] = useState("");
@@ -63,7 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    *
    * @param nuevoUsuario - Usuario autenticado, o `null` si no hay sesión.
    */
-  const actualizarUsuario = (nuevoUsuario: any) => {
+  const actualizarUsuario = (nuevoUsuario: PerfilUsuario | null) => {
     setUsuario(nuevoUsuario);
     setNombreCompleto(nuevoUsuario?.nombre || "");
     setCorreo(nuevoUsuario?.correo || "");
@@ -83,7 +84,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           actualizarUsuario(perfil);
         }
       } catch (error) {
-        let perfilLocal = null;
+        let perfilLocal: PerfilUsuario | null = null;
 
         // Sin conexión o servidor caído: se usa el perfil guardado, si hay token.
         if (esErrorDeConexion(error) && (await authService.obtenerToken())) {

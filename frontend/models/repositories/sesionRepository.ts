@@ -5,14 +5,9 @@
  * conexión. Nunca se almacena la contraseña ni su hash.
  */
 import { ejecutarEnSerie, obtenerBaseDatos } from "@/models/database/baseDatos";
+import type { PerfilUsuario } from "@/models/usuario";
 
-/** Perfil del usuario, con la misma forma que devuelve el servidor. */
-export interface PerfilUsuario {
-  idUsuario: number;
-  nombre: string;
-  correo: string;
-  tipo: string;
-}
+export type { PerfilUsuario };
 
 /**
  * Guarda (o reemplaza) el perfil del usuario con sesión iniciada.

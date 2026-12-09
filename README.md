@@ -1,0 +1,203 @@
+# AgendaTech
+
+**Aprende. Organiza. Planea.**
+
+Aplicación móvil de agenda escolar: agendas, semestres, asignaturas, horario, tareas, exámenes y recordatorios. Funciona sin conexión (Offline First) y se sincroniza con el servidor cuando hay red.
+
+- **Frontend:** React Native con Expo (Expo Router, UI Kitten, `expo-sqlite`). En desarrollo se prueba con Expo Go.
+- **Backend:** Node.js (Express) + MySQL 8.4, todo en Docker, con nginx como único punto de entrada.
+
+## Estructura del repositorio
+
+```
+AgendaTech/
+├── backend/          API REST (Express)
+├── database/         Esquema MySQL (BD_AgendaTech.sql)
+├── frontend/         App Expo / React Native
+├── nginx/            Configuración del proxy inverso
+├── pruebas/          Pruebas de la lógica de sincronización (Node)
+├── docker-compose.yml
+└── .env.example      Plantilla de variables de entorno
+```
+
+## Puesta en marcha
+
+### 1. Backend (Docker)
+
+1. Copia `.env.example` a `.env` en la raíz y completa los valores:
+
+   | Variable | Uso |
+   | --- | --- |
+   | `NGINX_PORT` | Puerto público de nginx (por defecto 80) |
+   | `MYSQL_ROOT_PASSWORD` | Contraseña de root de MySQL |
+   | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Base de datos y usuario de la API |
+   | `JWT_SECRET`, `JWT_EXPIRES_IN` | Firma y duración del token de sesión (por ejemplo `5d`) |
+   | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM` | Envío del código de recuperación de contraseña |
+
+   Los archivos `.env` contienen secretos: no se suben al repositorio ni se comparten.
+
+2. Levanta los servicios desde la raíz:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   Se crean tres contenedores: `db` (MySQL), `backend` (Express, sin puerto expuesto) y `nginx` (puerto `NGINX_PORT`). MySQL queda disponible solo en el equipo, en `127.0.0.1:3307`, por si quieres conectar Workbench o VS Code.
+
+3. Comprueba que responde: `http://localhost/` devuelve `{"mensaje":"API AgendaTech funcionando correctamente."}`.
+
+El script `database/BD_AgendaTech.sql` se ejecuta **solo la primera vez**, cuando el volumen de MySQL está vacío. Para recrear la base desde cero:
+
+```bash
+docker compose down -v
+docker compose up -d --build
+```
+
+### 2. Frontend (Expo Go)
+
+1. Copia `frontend/.env.example` a `frontend/.env` y pon en `EXPO_PUBLIC_API_URL` la IP de tu PC en la red Wi-Fi, sin puerto (nginx usa el 80). El teléfono y la PC deben estar en la misma red.
+2. Instala y arranca (tras cambiar el `.env`, usa `-c` para limpiar la caché):
+
+   ```bash
+   cd frontend
+   npm install
+   npx expo start -c
+   ```
+
+3. Escanea el código QR con Expo Go.
+
+### 3. Pruebas
+
+Verifican la lógica de sincronización con una base SQLite real y un servidor simulado con las reglas del backend. Requieren Node 22 o superior y `npm install` hecho en `frontend/`.
+
+```bash
+bash pruebas/ejecutarPruebas.sh
+```
+
+## API
+
+Todas las rutas cuelgan de `/api`. Las de agendas requieren la cabecera `Authorization: Bearer <token>`.
+
+| Método y ruta | Descripción |
+| --- | --- |
+| `POST /auth/registro` | Crea el usuario, su agenda "Mi Agenda" y su "Semestre 1" |
+| `POST /auth/login` | Devuelve el token y el perfil |
+| `GET /auth/perfil` | Valida la sesión y devuelve el perfil (requiere token) |
+| `POST /auth/recuperar` | Envía un código de 6 dígitos al correo (vigente 10 minutos) |
+| `POST /auth/verificar-codigo` | Comprueba el código de recuperación |
+| `POST /auth/restablecer` | Cambia la contraseña con un código válido |
+| `GET /agendas` | Lista las agendas del usuario |
+| `GET /agendas/:idAgenda/completa` | Agenda con semestres, asignaturas, clases, tareas, exámenes y recordatorios, en una sola respuesta |
+| `POST /agendas` | Crea una agenda con su "Semestre 1" activo; responde `agenda` y `semestre` |
+| `PUT /agendas/:idAgenda` | Cambia el nombre |
+| `PUT /agendas/:idAgenda/seleccionar` | La marca como agenda activa |
+| `DELETE /agendas/:idAgenda` | La elimina (no se puede borrar la única); si era la activa, activa otra |
+
+Bloqueos por correo (funcionan igual si el correo no existe, para no revelar qué correos están registrados):
+
+- **Inicio de sesión:** 3 intentos fallidos bloquean 60 minutos (tabla `bloqueoLogin`). Un inicio correcto reinicia el contador.
+- **Recuperación de contraseña:** 3 códigos incorrectos o 3 solicitudes de código bloquean 30 minutos (tabla `bloqueoRecuperacion`).
+
+Las fechas (`DATE`) y horas (`TIME`) viajan como texto (`YYYY-MM-DD`, `HH:MM:SS`). Los errores siempre se devuelven en JSON.
+
+## Base de datos
+
+Jerarquía (los borrados se hacen en cascada hacia abajo):
+
+```
+usuario → agenda → semestre → asignatura → clase / tarea / examen
+                 → recordatorio
+```
+
+Horario y calendario **no tienen tabla propia**:
+
+- El horario de un semestre son las clases de sus asignaturas.
+- El calendario de una agenda son sus clases, tareas, exámenes y recordatorios, calculados con consultas y expandiendo las repeticiones en código.
+
+Los textos de la base son ASCII (por ejemplo los días de clase son `Miercoles` y `Sabado`); la app muestra los acentos con un mapeo. Los nombres únicos se comparan sin acentos ni mayúsculas, igual que MySQL.
+
+Reglas que garantiza la base: unicidad de nombres, un solo semestre y una sola agenda activos, valores por defecto, enums, días de clase sin repetir, hora fin mayor que hora inicio y borrados en cascada. Reglas que garantiza la app: siempre al menos un semestre, siempre uno activo y `horaFin` por defecto una hora después de `horaInicio`.
+
+## Arquitectura del frontend (MVVM)
+
+La carpeta `app/` es la **View** y a la vez la carpeta de rutas de Expo Router.
+
+```
+app/            View        Pantallas y layouts. Solo JSX y estilos.
+viewModels/     ViewModel   Hooks con el estado, validaciones y acciones de cada pantalla.
+models/         Model       Tipos, reglas de negocio puras, repositorios y servicios de la API.
+components/     (apoyo)     Componentes de UI reutilizables e iconos.
+constants/      (apoyo)     Tema, colores, mapeo de UI Kitten y URL de la API.
+utils/          (apoyo)     Funciones puras auxiliares (validaciones, errores).
+```
+
+### Reglas de dependencia
+
+- Una **View** solo llama a su ViewModel y renderiza; no contiene lógica ni llamadas a la API.
+- Un **ViewModel** usa el Model y expone a la vista únicamente lo que necesita.
+- El **Model** no conoce React ni la interfaz.
+
+### Mapa pantalla → ViewModel
+
+| View (`app/`) | ViewModel (`viewModels/`) |
+| --- | --- |
+| `(auth)/login.tsx` | `auth/useLoginViewModel.ts` |
+| `(auth)/registrar.tsx` | `auth/useRegistrarViewModel.ts` |
+| `(auth)/recuperar.tsx` | `auth/useRecuperarViewModel.ts` |
+| `(auth)/restablecer.tsx` | `auth/useRestablecerViewModel.ts` |
+| `(conf)/agendas.tsx` | `agendas/useAgendasViewModel.ts` |
+| `(tabs)/index.tsx` | `tabs/useInicioViewModel.ts` |
+| `(tabs)/configuracion.tsx` | `tabs/useConfiguracionViewModel.ts` |
+| `(tabs)/agenda.tsx`, `horario.tsx` | (sin lógica por ahora) |
+
+La sesión global vive en `viewModels/auth/authContext.tsx` (`AuthProvider` / `useAuth`) y la sincronización en `viewModels/sync/syncContext.tsx` (`SyncProvider` / `useSync`).
+
+## Offline First (SQLite)
+
+La app lee y escribe **siempre en SQLite** (`expo-sqlite`); el servidor se sincroniza en segundo plano. Así todo funciona sin conexión y la interfaz responde al instante.
+
+```
+models/database/        Conexión, migraciones (PRAGMA user_version) y esquema local.
+models/repositories/    Acceso a SQLite: agendas, jerarquía descargada, cola de sincronización y sesión.
+models/services/        API REST (agendasService, authService, http) y motor de sincronización.
+viewModels/sync/        SyncProvider: decide cuándo sincronizar (red, primer plano, cambios).
+```
+
+### Flujo de un cambio (por ejemplo, crear una agenda)
+
+1. El ViewModel llama al repositorio: se guarda en SQLite y se agrega una operación a la tabla `colaSincronizacion`, todo en una sola transacción.
+2. La interfaz se actualiza de inmediato con los datos locales.
+3. `SyncProvider` ejecuta `sincronizarDatos`: **envía** la cola en orden a la API REST y, cuando queda vacía, **descarga** las agendas del servidor y, en una sola petición (`/agendas/:id/completa`), toda la jerarquía de la agenda **activa**. La base local se alinea con lo recibido (el servidor es la fuente de verdad).
+
+`SyncProvider` sincroniza al iniciar sesión, al volver la app a primer plano, al recuperar la conexión, tras un cambio local y cada 30 segundos mientras haya algo pendiente.
+
+### Decisiones importantes
+
+- **Identificadores:** el id local (`idAgenda`, `idSemestre`...) es estable para la interfaz; `idServidor` guarda el id de MySQL (`NULL` hasta sincronizar).
+- **Cola genérica:** cada operación indica `entidad` (agenda, semestre...), `accion` (crear, editar, seleccionar, eliminar) e `idLocal`. Cada entidad tiene su manejador en `sincronizacionService.ts`; hoy solo existe el de agendas.
+- **Agenda nueva:** nace con un "Semestre 1" activo local, que se enlaza con el del servidor al sincronizar.
+- **Solo se descarga la agenda activa:** al cambiar de agenda se baja la nueva. La descarga solo se aplica si no hay cambios pendientes de enviar.
+- **Conflictos:** gana el último cambio en llegar al servidor.
+- **Errores al enviar:**
+  - Sin red o 5xx: se conserva la cola y se reintenta.
+  - 401: se avisa y se conserva la cola.
+  - Otro 4xx (por ejemplo 409): el servidor rechazó el cambio, se descarta y se informa al usuario.
+  - Una respuesta de error que no es JSON (por ejemplo HTML de nginx) cuenta como error del servidor con su código, no como falta de red.
+- **Sesión:** el perfil se guarda en la tabla `sesion` (sin contraseña). Sin conexión se reabre la app con ese perfil si existe un token guardado. Iniciar sesión, registrarse y recuperar la contraseña **sí requieren conexión**.
+- **Cambios pendientes y cierre de sesión:** las agendas y la cola de cada usuario se conservan en el dispositivo y se envían cuando ese usuario vuelva a iniciar sesión. Los datos de un usuario nunca se muestran a otro.
+- **Nuevas tablas locales:** se agregan con una versión nueva en `models/database/esquemaLocal.ts`. Una versión ya distribuida no se edita.
+- **Rutas privadas:** los layouts de `(tabs)` y `(conf)` redirigen al login si no hay sesión (`useProteccionSesion`).
+
+## Convenciones
+
+- **camelCase** para archivos, carpetas, variables, funciones y estilos.
+- Excepciones obligatorias: archivos especiales de Expo Router (`_layout.tsx`, `index.tsx`), componentes de React (PascalCase, por ejemplo `TarjetaAgenda`) y hooks (prefijo `use`).
+- Nombres en español para el dominio; se conservan `password`, `Props`, `Provider` y `Context` por ser términos del contrato de la API o de React.
+- Imports entre carpetas con el alias `@/` (por ejemplo `@/components/tarjeta`); imports de la misma carpeta con `./`.
+- Cada función lleva un comentario JSDoc en español.
+
+## Estado del proyecto
+
+**Listo:** registro, inicio de sesión con bloqueo por intentos, recuperación de contraseña por correo, gestión de agendas, sincronización Offline First de agendas y descarga de la jerarquía de la agenda activa.
+
+**Pendiente:** endpoints, repositorios locales y sincronización de escritura de semestres, asignaturas, clases, tareas, exámenes y recordatorios (por etapas); pantallas de Agenda, Horario e Inicio; notificaciones; compilación para iOS.
