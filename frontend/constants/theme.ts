@@ -1,5 +1,10 @@
+/**
+ * Tema visual de la aplicación: paleta de colores propia y tema claro de
+ * UI Kitten con la escala de color primario personalizada.
+ */
 import * as eva from "@eva-design/eva";
 
+/** Paleta de colores usada en los estilos de vistas y componentes. */
 export const Color = {
   primary: "#6035E8",
   secondary: "#4B75FF",
@@ -14,6 +19,7 @@ export const Color = {
   cardShadow: "#5B43A0",
 };
 
+/** Tema claro de Eva Design con el color primario de AgendaTech. */
 export const LightTheme = {
   ...eva.light,
   "color-primary-100": "#EEE8FF",

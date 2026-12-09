@@ -1,0 +1,135 @@
+/**
+ * Vista de configuración (pestaña "Ajustes").
+ * Solo contiene la interfaz; el estado y las acciones están en `useConfiguracionViewModel`.
+ */
+import { Avatar, Menu, MenuItem, Text } from "@ui-kitten/components";
+import { SafeAreaView, StyleSheet, View } from "react-native";
+import BotonPrimario from "@/components/botonPrimario";
+import { AgendasIcon } from "@/components/icons";
+import Tarjeta from "@/components/tarjeta";
+import { Color } from "@/constants/theme";
+import { useConfiguracionViewModel } from "@/viewModels/tabs/useConfiguracionViewModel";
+
+export default function ConfiguracionView() {
+  const {
+    nombreCompleto,
+    correo,
+    cargando,
+    indiceSeleccionado,
+    setIndiceSeleccionado,
+    irAAgendas,
+    manejarCierreSesion,
+  } = useConfiguracionViewModel();
+
+  return (
+    <SafeAreaView style={styles.contenedor}>
+      <View style={styles.contenido}>
+        <Tarjeta>
+          <View style={styles.perfil}>
+            <Avatar
+              name={nombreCompleto}
+              status="primary"
+              shape="round"
+              size="giant"
+            />
+
+            <Text category="h5" style={styles.nombre}>
+              {nombreCompleto}
+            </Text>
+          </View>
+
+          <Text category="s1" style={styles.correo}>
+            {correo}
+          </Text>
+
+          {/* CERRAR SESIÓN */}
+          <View style={styles.contenedorCerrarSesion}>
+            <BotonPrimario onPress={manejarCierreSesion} disabled={cargando}>
+              {cargando ? "Cerrando Sesión..." : "Cerrar Sesión"}
+            </BotonPrimario>
+          </View>
+        </Tarjeta>
+
+        <Tarjeta>
+          <Text category="h5" style={styles.tituloGeneral}>
+            General
+          </Text>
+
+          <Menu
+            selectedIndex={indiceSeleccionado}
+            onSelect={(indice) => setIndiceSeleccionado(indice)}
+          >
+            {/* OPCIÓN AGENDAS */}
+            <MenuItem
+              title={() => <Text category="h6">Agendas</Text>}
+              accessoryLeft={(props) => (
+                <AgendasIcon
+                  {...props}
+                  selected={indiceSeleccionado?.row === 0}
+                />
+              )}
+              onPress={irAAgendas}
+              style={styles.opcionMenu}
+            />
+
+            {/* ITEM */}
+            <MenuItem
+              title={() => <Text category="h6">Otra opción</Text>}
+              accessoryLeft={(props) => (
+                <AgendasIcon
+                  {...props}
+                  selected={indiceSeleccionado?.row === 1}
+                />
+              )}
+              onPress={irAAgendas}
+              style={styles.opcionMenu}
+            />
+          </Menu>
+        </Tarjeta>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  contenedor: {
+    flex: 1,
+    backgroundColor: Color.background,
+  },
+
+  contenido: {
+    flex: 1,
+    paddingHorizontal: 24,
+    paddingTop: 25,
+    paddingBottom: 20,
+    justifyContent: "space-between",
+  },
+
+  perfil: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+
+  nombre: {
+    flex: 1,
+    flexShrink: 1,
+    marginLeft: 16,
+  },
+
+  correo: {
+    marginTop: 10,
+    alignItems: "center",
+  },
+
+  contenedorCerrarSesion: {
+    marginTop: 10,
+  },
+
+  tituloGeneral: {
+    paddingBottom: 10,
+  },
+
+  opcionMenu: {
+    paddingVertical: 15,
+  },
+});

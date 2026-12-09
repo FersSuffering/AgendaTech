@@ -1,0 +1,265 @@
+/**
+ * Esquema de la base de datos local (SQLite).
+ *
+ * Refleja en el dispositivo las tablas del servidor que la app usa
+ * (agenda, semestre, asignatura, clase, tarea, examen, recordatorio) más las
+ * tablas propias de la arquitectura Offline First:
+ *
+ * - `sesion`: copia del perfil del usuario para reabrir la app sin conexión.
+ *   Nunca guarda la contraseña ni su hash.
+ * - `agenda`, `semestre`, `asignatura`, `clase`, `tarea`, `examen` y
+ *   `recordatorio`: espejo local de las tablas del servidor. Cada una tiene un
+ *   identificador LOCAL (estable para la interfaz) e `idServidor`, el
+ *   identificador de MySQL, que queda en `NULL` hasta que el registro creado
+ *   sin conexión se sincroniza. `eliminada` oculta un registro mientras el
+ *   servidor confirma su eliminación.
+ * - `colaSincronizacion`: operaciones hechas sin conexión pendientes de enviar,
+ *   en el orden en que ocurrieron.
+ *
+ * Horario y calendario NO tienen tabla (igual que en el servidor):
+ * - Horario de un semestre = las clases de las asignaturas de ese semestre.
+ * - Calendario de una agenda = clases, tareas, exámenes y recordatorios de esa
+ *   agenda, calculados con consultas y expandiendo sus repeticiones en código.
+ *
+ * Las relaciones usan los identificadores LOCALES y borran en cascada, igual
+ * que el servidor (requiere `PRAGMA foreign_keys = ON`, ver `baseDatos.ts`).
+ *
+ * Reglas que esta base NO impone y deben cuidar los repositorios:
+ * - Un solo semestre (o agenda) activo y siempre al menos uno: al sincronizar
+ *   con el servidor hay estados intermedios con dos activos, y un índice único
+ *   haría fallar la reconciliación.
+ * - Nombres únicos sin distinguir acentos (MySQL los trata como iguales,
+ *   SQLite solo ignora mayúsculas): conviene normalizar el nombre antes de
+ *   guardarlo.
+ * - `horaFin` por defecto una hora después de `horaInicio`.
+ *
+ * Formatos: fechas `YYYY-MM-DD`, horas `HH:MM:SS`, días de clase en texto
+ * separado por comas, en orden de semana y sin repetir (`Lunes,Miercoles`).
+ */
+
+/** Versión actual del esquema; se guarda en `PRAGMA user_version`. */
+export const versionEsquemaActual = 2;
+
+/** Días de la semana válidos para una clase (versión 2 del esquema; no editar). */
+const diasSemanaV2 = [
+  "Lunes",
+  "Martes",
+  "Miercoles",
+  "Jueves",
+  "Viernes",
+  "Sabado",
+  "Domingo",
+];
+
+/** Quita todos los nombres de día válidos: debe quedar solo comas. */
+const sinNombresDeDiaV2 = diasSemanaV2.reduce(
+  (expresion, dia) => `replace(${expresion}, '${dia}', '')`,
+  "dias",
+);
+
+/** Cada día aparece como máximo una vez. */
+const sinDiasRepetidosV2 = diasSemanaV2
+  .map(
+    (dia) =>
+      `(length(dias) - length(replace(dias, '${dia}', ''))) <= ${dia.length}`,
+  )
+  .join(" AND ");
+
+const patronFecha = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]";
+const patronHora = "[0-2][0-9]:[0-5][0-9]:[0-5][0-9]";
+const valoresRepeticion = "'Nula', 'Diaria', 'Semanal', 'Mensual', 'Semestral', 'Anual'";
+const valoresPrioridad = "'Alta', 'Media', 'Baja', 'Nula'";
+const valoresEstado = "'En Progreso', 'Completado', 'Archivado'";
+
+/**
+ * Sentencias de cada versión del esquema. La clave es la versión a la que se
+ * llega al ejecutarlas. Para cambiar el esquema en el futuro, se agrega una
+ * versión nueva (nunca se edita una ya publicada).
+ */
+export const migraciones: Record<number, string> = {
+  1: `
+    CREATE TABLE IF NOT EXISTS sesion (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      idUsuario INTEGER NOT NULL,
+      correo TEXT NOT NULL,
+      nombre TEXT NOT NULL,
+      tipo TEXT NOT NULL DEFAULT 'Usuario'
+        CHECK (tipo IN ('Administrador', 'Usuario'))
+    );
+
+    CREATE TABLE IF NOT EXISTS agenda (
+      idAgenda INTEGER PRIMARY KEY AUTOINCREMENT,
+      idServidor INTEGER UNIQUE,
+      idUsuario INTEGER NOT NULL,
+      nombre TEXT NOT NULL COLLATE NOCASE,
+      estatus INTEGER NOT NULL DEFAULT 0 CHECK (estatus IN (0, 1)),
+      eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_agenda_usuario_nombre
+      ON agenda (idUsuario, nombre)
+      WHERE eliminada = 0;
+
+    CREATE TABLE IF NOT EXISTS colaSincronizacion (
+      idOperacion INTEGER PRIMARY KEY AUTOINCREMENT,
+      idUsuario INTEGER NOT NULL,
+      tipo TEXT NOT NULL CHECK (tipo IN (
+        'crearAgenda', 'editarAgenda', 'seleccionarAgenda', 'eliminarAgenda'
+      )),
+      idAgenda INTEGER NOT NULL,
+      nombre TEXT,
+      intentos INTEGER NOT NULL DEFAULT 0,
+      ultimoError TEXT,
+      creadaEn TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS ix_cola_usuario
+      ON colaSincronizacion (idUsuario, idOperacion);
+  `,
+
+  /*
+   * Versión 2: semestres, asignaturas, clases, tareas, exámenes y
+   * recordatorios. La cola de sincronización y la tabla `agenda` no cambian:
+   * la sincronización de estas tablas nuevas se agregará con una versión
+   * posterior (la cola necesitará un tipo de entidad).
+   */
+  2: `
+    CREATE TABLE IF NOT EXISTS semestre (
+      idSemestre INTEGER PRIMARY KEY AUTOINCREMENT,
+      idServidor INTEGER UNIQUE,
+      idAgenda INTEGER NOT NULL
+        REFERENCES agenda (idAgenda) ON DELETE CASCADE ON UPDATE CASCADE,
+      nombre TEXT NOT NULL COLLATE NOCASE,
+      estatus INTEGER NOT NULL DEFAULT 0 CHECK (estatus IN (0, 1)),
+      fechaInicio TEXT NOT NULL DEFAULT (date('now', 'localtime'))
+        CHECK (fechaInicio GLOB '${patronFecha}'),
+      fechaFin TEXT NOT NULL DEFAULT (date('now', 'localtime', '+6 months'))
+        CHECK (fechaFin GLOB '${patronFecha}'),
+      eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1)),
+      CHECK (fechaFin > fechaInicio)
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_semestre_agenda_nombre
+      ON semestre (idAgenda, nombre)
+      WHERE eliminada = 0;
+
+    CREATE INDEX IF NOT EXISTS ix_semestre_agenda
+      ON semestre (idAgenda);
+
+    CREATE TABLE IF NOT EXISTS asignatura (
+      idAsignatura INTEGER PRIMARY KEY AUTOINCREMENT,
+      idServidor INTEGER UNIQUE,
+      idSemestre INTEGER NOT NULL
+        REFERENCES semestre (idSemestre) ON DELETE CASCADE ON UPDATE CASCADE,
+      nombre TEXT NOT NULL COLLATE NOCASE,
+      color TEXT NOT NULL,
+      profesor TEXT,
+      aula TEXT,
+      notas TEXT,
+      eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_asignatura_semestre_nombre
+      ON asignatura (idSemestre, nombre)
+      WHERE eliminada = 0;
+
+    CREATE INDEX IF NOT EXISTS ix_asignatura_semestre
+      ON asignatura (idSemestre);
+
+    CREATE TABLE IF NOT EXISTS clase (
+      idClase INTEGER PRIMARY KEY AUTOINCREMENT,
+      idServidor INTEGER UNIQUE,
+      idAsignatura INTEGER NOT NULL
+        REFERENCES asignatura (idAsignatura) ON DELETE CASCADE ON UPDATE CASCADE,
+      dias TEXT NOT NULL DEFAULT 'Lunes',
+      horaInicio TEXT NOT NULL DEFAULT '07:00:00'
+        CHECK (horaInicio GLOB '${patronHora}'),
+      horaFin TEXT NOT NULL DEFAULT '08:00:00'
+        CHECK (horaFin GLOB '${patronHora}'),
+      repeticion TEXT NOT NULL DEFAULT 'Semanal'
+        CHECK (repeticion IN (${valoresRepeticion})),
+      fechaVencimiento TEXT NOT NULL DEFAULT (date('now', 'localtime'))
+        CHECK (fechaVencimiento GLOB '${patronFecha}'),
+      aula TEXT,
+      nota TEXT,
+      eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1)),
+      CHECK (horaFin > horaInicio),
+      CHECK (dias <> ''),
+      CHECK (replace(${sinNombresDeDiaV2}, ',', '') = ''),
+      CHECK (${sinDiasRepetidosV2}),
+      CHECK (dias NOT GLOB ',*' AND dias NOT GLOB '*,' AND dias NOT GLOB '*,,*'),
+      CHECK (dias NOT GLOB '*[a-z][A-Z]*')
+    );
+
+    CREATE INDEX IF NOT EXISTS ix_clase_asignatura
+      ON clase (idAsignatura);
+
+    CREATE TABLE IF NOT EXISTS tarea (
+      idTarea INTEGER PRIMARY KEY AUTOINCREMENT,
+      idServidor INTEGER UNIQUE,
+      idAsignatura INTEGER NOT NULL
+        REFERENCES asignatura (idAsignatura) ON DELETE CASCADE ON UPDATE CASCADE,
+      nombre TEXT NOT NULL,
+      fechaVencimiento TEXT NOT NULL DEFAULT (date('now', 'localtime'))
+        CHECK (fechaVencimiento GLOB '${patronFecha}'),
+      horaVencimiento TEXT NOT NULL DEFAULT '23:59:00'
+        CHECK (horaVencimiento GLOB '${patronHora}'),
+      prioridad TEXT NOT NULL DEFAULT 'Nula'
+        CHECK (prioridad IN (${valoresPrioridad})),
+      estado TEXT NOT NULL DEFAULT 'En Progreso'
+        CHECK (estado IN (${valoresEstado})),
+      nota TEXT,
+      eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
+    );
+
+    CREATE INDEX IF NOT EXISTS ix_tarea_asignatura_fecha
+      ON tarea (idAsignatura, fechaVencimiento);
+
+    CREATE TABLE IF NOT EXISTS examen (
+      idExamen INTEGER PRIMARY KEY AUTOINCREMENT,
+      idServidor INTEGER UNIQUE,
+      idAsignatura INTEGER NOT NULL
+        REFERENCES asignatura (idAsignatura) ON DELETE CASCADE ON UPDATE CASCADE,
+      nombre TEXT NOT NULL,
+      tipo TEXT NOT NULL DEFAULT 'Escrito'
+        CHECK (tipo IN ('Escrito', 'Oral', 'Practico')),
+      fechaVencimiento TEXT NOT NULL DEFAULT (date('now', 'localtime'))
+        CHECK (fechaVencimiento GLOB '${patronFecha}'),
+      horaVencimiento TEXT NOT NULL DEFAULT '23:59:00'
+        CHECK (horaVencimiento GLOB '${patronHora}'),
+      prioridad TEXT NOT NULL DEFAULT 'Nula'
+        CHECK (prioridad IN (${valoresPrioridad})),
+      estado TEXT NOT NULL DEFAULT 'En Progreso'
+        CHECK (estado IN (${valoresEstado})),
+      nota TEXT,
+      eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
+    );
+
+    CREATE INDEX IF NOT EXISTS ix_examen_asignatura_fecha
+      ON examen (idAsignatura, fechaVencimiento);
+
+    CREATE TABLE IF NOT EXISTS recordatorio (
+      idRecordatorio INTEGER PRIMARY KEY AUTOINCREMENT,
+      idServidor INTEGER UNIQUE,
+      idAgenda INTEGER NOT NULL
+        REFERENCES agenda (idAgenda) ON DELETE CASCADE ON UPDATE CASCADE,
+      nombre TEXT NOT NULL,
+      color TEXT NOT NULL,
+      repeticion TEXT NOT NULL DEFAULT 'Nula'
+        CHECK (repeticion IN (${valoresRepeticion})),
+      fechaVencimiento TEXT NOT NULL DEFAULT (date('now', 'localtime'))
+        CHECK (fechaVencimiento GLOB '${patronFecha}'),
+      horaVencimiento TEXT NOT NULL DEFAULT '23:59:00'
+        CHECK (horaVencimiento GLOB '${patronHora}'),
+      prioridad TEXT NOT NULL DEFAULT 'Nula'
+        CHECK (prioridad IN (${valoresPrioridad})),
+      estado TEXT NOT NULL DEFAULT 'En Progreso'
+        CHECK (estado IN (${valoresEstado})),
+      nota TEXT,
+      eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
+    );
+
+    CREATE INDEX IF NOT EXISTS ix_recordatorio_agenda_fecha
+      ON recordatorio (idAgenda, fechaVencimiento);
+  `,
+};

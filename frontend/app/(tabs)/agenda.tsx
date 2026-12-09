@@ -1,39 +1,32 @@
-import { useRouter } from "expo-router";
+/**
+ * Vista de la pestaña "Agenda" (pendiente de desarrollo).
+ * Por ahora solo muestra un texto de marcador.
+ */
+import { Text } from "@ui-kitten/components";
 import { SafeAreaView, StyleSheet, View } from "react-native";
-import { Text} from "@ui-kitten/components";
-import { Color } from "../../constants/theme";
+import { Color } from "@/constants/theme";
 
-export default function Agenda() {
-  const router = useRouter();
-
+export default function AgendaView() {
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-
-      <Text> Página de Agenda </Text>
-        
+    <SafeAreaView style={styles.contenedor}>
+      <View style={styles.contenido}>
+        <Text> Página de Agenda </Text>
       </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  contenedor: {
     flex: 1,
     backgroundColor: Color.background,
   },
 
-  content: {
+  contenido: {
     flex: 1,
     paddingHorizontal: 24,
     paddingTop: 25,
     paddingBottom: 20,
     justifyContent: "space-between",
-  },
-
-  bienvenida: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
   },
 });

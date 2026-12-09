@@ -3,6 +3,14 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const { enviarCorreo } = require("../utils/email");
+const {
+  mensajeBloqueo,
+  mensajeBloqueoSolicitudes,
+  minutosDeBloqueo,
+  registrarSolicitud,
+  registrarIntentoFallido,
+  limpiarBloqueo,
+} = require("../utils/bloqueoRecuperacion");
 
 const validarCorreo = (correo) => {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo);
@@ -17,6 +25,23 @@ const generarCodigoHash = (codigo) => {
     )
     .update(codigo)
     .digest("hex");
+};
+
+// RESPUESTA ANTE UN CÓDIGO INCORRECTO (cuenta el intento; al 3.º bloquea 30 min)
+const responderCodigoIncorrecto = async (res, correoNormalizado) => {
+  const resultado = await registrarIntentoFallido(correoNormalizado);
+
+  if (resultado.bloqueado) {
+    return res.status(429).json({
+      mensaje: mensajeBloqueo(resultado.minutos),
+    });
+  }
+
+  const n = resultado.restantes;
+
+  return res.status(400).json({
+    mensaje: `El código es incorrecto o ha expirado. Te quedan ${n} intento${n === 1 ? "" : "s"}.`,
+  });
 };
 
 // REGISTRO
@@ -69,16 +94,24 @@ exports.registrar = async (req, res) => {
 
       const [usuario] = await conexion.execute(
         `INSERT INTO usuario
-         (correo, contraseña, nombre, tipo)
+         (correo, contrasena, nombre, tipo)
          VALUES (?, ?, ?, 'Usuario')`,
         [correo.trim().toLowerCase(), passwordHash, nombre.trim()],
       );
 
       // Crear agenda principal
-      await conexion.execute(
+      const [agenda] = await conexion.execute(
         `INSERT INTO agenda (idUsuario, nombre, estatus)
          VALUES (?, 'Mi Agenda', 1)`,
         [usuario.insertId],
+      );
+
+      // Toda agenda debe tener siempre un semestre activo
+      // (fechaInicio y fechaFin toman sus valores por defecto).
+      await conexion.execute(
+        `INSERT INTO semestre (idAgenda, nombre, estatus)
+         VALUES (?, 'Semestre 1', 1)`,
+        [agenda.insertId],
       );
 
       await conexion.commit();
@@ -130,7 +163,7 @@ exports.login = async (req, res) => {
     }
 
     const [usuarios] = await pool.execute(
-      `SELECT idUsuario, correo, contraseña, nombre, tipo
+      `SELECT idUsuario, correo, contrasena, nombre, tipo
        FROM usuario
        WHERE correo = ?`,
       [correo.trim().toLowerCase()],
@@ -144,7 +177,7 @@ exports.login = async (req, res) => {
 
     const usuario = usuarios[0];
 
-    const passwordCorrecta = await bcrypt.compare(password, usuario.contraseña);
+    const passwordCorrecta = await bcrypt.compare(password, usuario.contrasena);
 
     if (!passwordCorrecta) {
       return res.status(401).json({
@@ -201,6 +234,7 @@ exports.obtenerPerfil = async (req, res) => {
     }
 
     return res.json({
+      mensaje: "Sesión válida.",
       usuario: usuarios[0],
     });
   } catch (error) {
@@ -217,13 +251,36 @@ exports.recuperarPassword = async (req, res) => {
   try {
     const { correo } = req.body;
 
-    if (typeof correo !== "string" || !validarCorreo(correo.trim())) {
+    if (
+      typeof correo !== "string" ||
+      !validarCorreo(correo.trim()) ||
+      correo.trim().length > 100
+    ) {
       return res.status(400).json({
         mensaje: "Ingresa un correo válido.",
       });
     }
 
     const correoNormalizado = correo.trim().toLowerCase();
+
+    // Mientras el correo esté bloqueado no se envían códigos nuevos.
+    const minutosBloqueo = await minutosDeBloqueo(correoNormalizado);
+
+    if (minutosBloqueo > 0) {
+      return res.status(429).json({
+        mensaje: mensajeBloqueo(minutosBloqueo),
+      });
+    }
+
+    // Limite de 3 solicitudes de codigo por correo (cuenta exista o no el correo,
+    // para no revelar cuales estan registrados). La 3.a se atiende y luego bloquea.
+    const solicitud = await registrarSolicitud(correoNormalizado);
+
+    if (!solicitud.permitida) {
+      return res.status(429).json({
+        mensaje: mensajeBloqueoSolicitudes(solicitud.minutos),
+      });
+    }
 
     const [usuarios] = await pool.execute(
       "SELECT idUsuario, correo FROM usuario WHERE correo = ?",
@@ -317,10 +374,21 @@ exports.verificarCodigoRecuperacion = async (req, res) => {
       typeof correo !== "string" ||
       !validarCorreo(correo.trim()) ||
       typeof codigo !== "string" ||
-      !/^\d{6}$/.test(codigo)
+      !/^\d{6}$/.test(codigo) ||
+      correo.trim().length > 100
     ) {
       return res.status(400).json({
         mensaje: "Ingresa un correo y un código válido de 6 dígitos.",
+      });
+    }
+
+    const correoNormalizado = correo.trim().toLowerCase();
+
+    const minutosBloqueo = await minutosDeBloqueo(correoNormalizado);
+
+    if (minutosBloqueo > 0) {
+      return res.status(429).json({
+        mensaje: mensajeBloqueo(minutosBloqueo),
       });
     }
 
@@ -340,9 +408,7 @@ exports.verificarCodigoRecuperacion = async (req, res) => {
     );
 
     if (registros.length === 0) {
-      return res.status(400).json({
-        mensaje: "El código es incorrecto o ha expirado.",
-      });
+      return await responderCodigoIncorrecto(res, correoNormalizado);
     }
 
     return res.json({
@@ -372,10 +438,21 @@ exports.restablecerPassword = async (req, res) => {
       !/^\d{6}$/.test(codigo) ||
       typeof nuevaPassword !== "string" ||
       nuevaPassword.length < 8 ||
-      Buffer.byteLength(nuevaPassword, "utf8") > 72
+      Buffer.byteLength(nuevaPassword, "utf8") > 72 ||
+      correo.trim().length > 100
     ) {
       return res.status(400).json({
         mensaje: "Los datos proporcionados no son válidos.",
+      });
+    }
+
+    const correoNormalizado = correo.trim().toLowerCase();
+
+    const minutosBloqueo = await minutosDeBloqueo(correoNormalizado);
+
+    if (minutosBloqueo > 0) {
+      return res.status(429).json({
+        mensaje: mensajeBloqueo(minutosBloqueo),
       });
     }
 
@@ -407,9 +484,7 @@ exports.restablecerPassword = async (req, res) => {
       await conexion.rollback();
       transaccionIniciada = false;
 
-      return res.status(400).json({
-        mensaje: "El código es incorrecto o ha expirado.",
-      });
+      return await responderCodigoIncorrecto(res, correoNormalizado);
     }
 
     const idUsuario = registros[0].idUsuario;
@@ -417,7 +492,7 @@ exports.restablecerPassword = async (req, res) => {
     // Actualizar contraseña
     await conexion.execute(
       `UPDATE usuario
-       SET contraseña = ?
+       SET contrasena = ?
        WHERE idUsuario = ?`,
       [passwordHash, idUsuario],
     );
@@ -432,6 +507,13 @@ exports.restablecerPassword = async (req, res) => {
 
     await conexion.commit();
     transaccionIniciada = false;
+
+    // Contraseña cambiada: se reinicia el contador de intentos fallidos.
+    try {
+      await limpiarBloqueo(correoNormalizado);
+    } catch (error) {
+      console.error("Error limpiando el bloqueo de recuperación:", error);
+    }
 
     return res.json({
       mensaje: "Contraseña actualizada correctamente.",

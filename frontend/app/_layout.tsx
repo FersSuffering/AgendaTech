@@ -1,20 +1,27 @@
-import { Stack } from "expo-router";
-import { AuthProvider } from "../services/authContext";
+/**
+ * Layout raíz de la aplicación.
+ * Registra los iconos Eva, aplica el tema y el mapeo personalizado de
+ * UI Kitten, y envuelve la navegación con los proveedores de autenticación
+ * y de sincronización (Offline First).
+ */
 import { ApplicationProvider, IconRegistry } from "@ui-kitten/components";
 import { EvaIconsPack } from "@ui-kitten/eva-icons";
+import { Stack } from "expo-router";
+import customMapping from "@/constants/customMapping";
 import { LightTheme } from "@/constants/theme";
-import customMapping from "../custom-mapping";
-
+import { AuthProvider } from "@/viewModels/auth/authContext";
+import { SyncProvider } from "@/viewModels/sync/syncContext";
 
 export default function RootLayout() {
-
   return (
     <>
       <IconRegistry icons={EvaIconsPack} />
 
       <ApplicationProvider mapping={customMapping} theme={LightTheme}>
         <AuthProvider>
-          <Stack screenOptions={{ headerShown: false }} />
+          <SyncProvider>
+            <Stack screenOptions={{ headerShown: false }} />
+          </SyncProvider>
         </AuthProvider>
       </ApplicationProvider>
     </>

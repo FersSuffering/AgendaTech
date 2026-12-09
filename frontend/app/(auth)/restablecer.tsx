@@ -1,155 +1,55 @@
-import Tarjeta from "@/components/Tarjeta";
+/**
+ * Vista para restablecer la contraseña.
+ * Solo contiene la interfaz; el estado y las acciones están en `useRestablecerViewModel`.
+ */
 import { Layout, Text } from "@ui-kitten/components";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
-import BotonPrimario from "../../components/BotonPrimario";
-import CampoContrasena from "../../components/CampoContrasena";
-import Divididor from "../../components/Divididor";
-import { LockIcon } from "../../constants/icons";
-import { Color } from "../../constants/theme";
-import { restablecerPassword } from "../../services/authService";
+import BotonPrimario from "@/components/botonPrimario";
+import CampoContrasena from "@/components/campoContrasena";
+import Divididor from "@/components/divididor";
+import { LockIcon } from "@/components/icons";
+import Tarjeta from "@/components/tarjeta";
+import { Color } from "@/constants/theme";
+import { useRestablecerViewModel } from "@/viewModels/auth/useRestablecerViewModel";
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Color.background,
-  },
-
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    paddingVertical: 35,
-  },
-
-  tarjetaT: {
-    fontSize: 25,
-    fontWeight: "800",
-    color: Color.text,
-    marginBottom: 10,
-    letterSpacing: -0.6,
-    textAlign: "center",
-  },
-
-  tarjetaD: {
-    fontSize: 14,
-    color: Color.secondaryText,
-    lineHeight: 22,
-  },
-});
-
-function Restablecer() {
-  const router = useRouter();
-
-  // Recibe los parámetros de recuperar
-  const { correo, codigo } = useLocalSearchParams<{
-    correo: string;
-    codigo: string;
-  }>();
-
-  const [password, setPassword] = useState("");
-  const [confirmarPassword, setConfirmarPassword] = useState("");
-
-  const [secureText, setSecureText] = useState(true);
-  const [secureConfirm, setSecureConfirm] = useState(true);
-
-  const [loading, setLoading] = useState(false);
-
-  // RESTABLECER CONTRASEÑA
-  const handleRestablecer = async () => {
-    if (!correo || !codigo) {
-      Alert.alert(
-        "Solicitud inválida",
-        "No se encontraron los datos de recuperación. Vuelve a solicitar un código.",
-      );
-      return;
-    }
-
-    if (!password.trim() || !confirmarPassword.trim()) {
-      Alert.alert(
-        "Campos incompletos",
-        "Ingresa y confirma tu nueva contraseña.",
-      );
-      return;
-    }
-
-    if (password.length < 8) {
-      Alert.alert(
-        "Contraseña inválida",
-        "La contraseña debe tener al menos 8 caracteres.",
-      );
-      return;
-    }
-
-    if (new TextEncoder().encode(password).length > 72) {
-      Alert.alert(
-        "Contraseña demasiado larga",
-        "La contraseña no debe superar los 72 bytes.",
-      );
-      return;
-    }
-
-    if (password !== confirmarPassword) {
-      Alert.alert(
-        "Contraseñas diferentes",
-        "Las contraseñas ingresadas no coinciden.",
-      );
-      return;
-    }
-
-    try {
-      setLoading(true);
-
-      const respuesta = await restablecerPassword(correo, codigo, password);
-
-      Alert.alert(
-        "¡Contraseña actualizada!",
-        respuesta.mensaje || "Tu contraseña se ha restablecido correctamente.",
-        [
-          {
-            text: "Iniciar sesión",
-            onPress: () => router.replace("/login"),
-          },
-        ],
-      );
-    } catch (error: unknown) {
-      const mensaje =
-        error instanceof Error
-          ? error.message
-          : "No fue posible restablecer la contraseña.";
-
-      Alert.alert("Error al restablecer", mensaje);
-    } finally {
-      setLoading(false);
-    }
-  };
+export default function RestablecerView() {
+  const {
+    password,
+    setPassword,
+    confirmarPassword,
+    setConfirmarPassword,
+    passwordOculta,
+    confirmarPasswordOculta,
+    cargando,
+    alternarVisibilidadPassword,
+    alternarVisibilidadConfirmarPassword,
+    manejarRestablecimiento,
+  } = useRestablecerViewModel();
 
   return (
-    <Layout style={styles.container}>
+    <Layout style={styles.contenedor}>
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
+        style={styles.teclado}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={styles.contenidoScroll}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {/* TARJETA DE RESTABLECIMIENTO */}
           <Tarjeta>
             {/* ENCABEZADO */}
-            <View style={{ marginBottom: 25 }}>
-              <Text style={styles.tarjetaT}>Restablecer Contraseña</Text>
+            <View style={styles.encabezadoTarjeta}>
+              <Text style={styles.tarjetaTitulo}>Restablecer Contraseña</Text>
 
-              <Text style={styles.tarjetaD}>
+              <Text style={styles.tarjetaDescripcion}>
                 Ingresa tu nueva contraseña para recuperar el acceso a tu
                 cuenta.
               </Text>
@@ -162,8 +62,8 @@ function Restablecer() {
               value={password}
               onChangeText={setPassword}
               accessoryLeft={LockIcon}
-              secureTextEntry={secureText}
-              onToggleVisibility={() => setSecureText((current) => !current)}
+              secureTextEntry={passwordOculta}
+              onToggleVisibility={alternarVisibilidadPassword}
             />
 
             {/* CONFIRMAR CONTRASEÑA */}
@@ -173,13 +73,13 @@ function Restablecer() {
               value={confirmarPassword}
               onChangeText={setConfirmarPassword}
               accessoryLeft={LockIcon}
-              secureTextEntry={secureConfirm}
-              onToggleVisibility={() => setSecureConfirm((current) => !current)}
+              secureTextEntry={confirmarPasswordOculta}
+              onToggleVisibility={alternarVisibilidadConfirmarPassword}
             />
 
             {/* BOTÓN RESTABLECER */}
-            <BotonPrimario onPress={handleRestablecer} disabled={loading}>
-              {loading ? "Restableciendo..." : "Restablecer contraseña"}
+            <BotonPrimario onPress={manejarRestablecimiento} disabled={cargando}>
+              {cargando ? "Restableciendo..." : "Restablecer contraseña"}
             </BotonPrimario>
 
             <Divididor />
@@ -190,6 +90,39 @@ function Restablecer() {
   );
 }
 
-export default function App() {
-  return <Restablecer />;
-}
+const styles = StyleSheet.create({
+  contenedor: {
+    flex: 1,
+    backgroundColor: Color.background,
+  },
+
+  teclado: {
+    flex: 1,
+  },
+
+  contenidoScroll: {
+    flexGrow: 1,
+    justifyContent: "center",
+    paddingHorizontal: 24,
+    paddingVertical: 35,
+  },
+
+  encabezadoTarjeta: {
+    marginBottom: 25,
+  },
+
+  tarjetaTitulo: {
+    fontSize: 25,
+    fontWeight: "800",
+    color: Color.text,
+    marginBottom: 10,
+    letterSpacing: -0.6,
+    textAlign: "center",
+  },
+
+  tarjetaDescripcion: {
+    fontSize: 14,
+    color: Color.secondaryText,
+    lineHeight: 22,
+  },
+});

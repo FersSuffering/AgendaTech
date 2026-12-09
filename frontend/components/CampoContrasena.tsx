@@ -1,13 +1,18 @@
-import { TouchableOpacity, StyleSheet } from 'react-native';
-import { InputProps } from '@ui-kitten/components';
-import { Icon, Text } from '@ui-kitten/components';
-import Campo from './Campo';
+import { TouchableOpacity, StyleSheet } from "react-native";
+import { Icon, InputProps } from "@ui-kitten/components";
+import Campo from "./campo";
 
 interface CampoContrasenaProps extends InputProps {
   label: string;
   onToggleVisibility: () => void;
 }
 
+/**
+ * Campo de contraseña con botón (ojo) para mostrar u ocultar el texto.
+ *
+ * @param props.secureTextEntry - `true` si la contraseña está oculta.
+ * @param props.onToggleVisibility - Se ejecuta al presionar el icono del ojo.
+ */
 export default function CampoContrasena({
   label,
   secureTextEntry,
@@ -21,9 +26,9 @@ export default function CampoContrasena({
       accessoryRight={() => (
         <TouchableOpacity onPress={onToggleVisibility}>
           <Icon
-            name={secureTextEntry ? 'eye-off' : 'eye'}
+            name={secureTextEntry ? "eye-off" : "eye"}
             fill="#8F9BB3"
-            style={styles.icon}
+            style={styles.icono}
           />
         </TouchableOpacity>
       )}
@@ -33,7 +38,7 @@ export default function CampoContrasena({
 }
 
 const styles = StyleSheet.create({
-  icon: {
+  icono: {
     width: 22,
     height: 22,
   },

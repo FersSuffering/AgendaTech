@@ -49,8 +49,9 @@ exports.crearAgenda = async (req, res) => {
     const [existente] = await pool.execute(
       `SELECT idAgenda
        FROM agenda
-       WHERE nombre = ?`,
-      [nombreLimpio],
+       WHERE nombre = ?
+       AND idUsuario = ?`,
+      [nombreLimpio, idUsuario],
     );
 
     if (existente.length > 0) {
@@ -59,11 +60,32 @@ exports.crearAgenda = async (req, res) => {
       });
     }
 
-    const [resultado] = await pool.execute(
-      `INSERT INTO agenda (idUsuario, nombre, estatus)
-       VALUES (?, ?, 0)`,
-      [idUsuario, nombreLimpio],
-    );
+    const conexion = await pool.getConnection();
+    let resultado;
+
+    try {
+      await conexion.beginTransaction();
+
+      [resultado] = await conexion.execute(
+        `INSERT INTO agenda (idUsuario, nombre, estatus)
+         VALUES (?, ?, 0)`,
+        [idUsuario, nombreLimpio],
+      );
+
+      // Toda agenda debe tener siempre un semestre activo.
+      await conexion.execute(
+        `INSERT INTO semestre (idAgenda, nombre, estatus)
+         VALUES (?, 'Semestre 1', 1)`,
+        [resultado.insertId],
+      );
+
+      await conexion.commit();
+    } catch (error) {
+      await conexion.rollback();
+      throw error;
+    } finally {
+      conexion.release();
+    }
 
     return res.status(201).json({
       mensaje: "Agenda creada correctamente.",

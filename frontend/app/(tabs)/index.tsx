@@ -1,27 +1,27 @@
-import { Avatar } from "@ui-kitten/components";
-import { Redirect, useRouter } from "expo-router";
+/**
+ * Vista de inicio (pestaña "Inicio").
+ * Muestra la bienvenida al usuario; si no hay sesión, redirige al login.
+ */
+import { Avatar, Text } from "@ui-kitten/components";
+import { Redirect } from "expo-router";
 import { SafeAreaView, StyleSheet, View } from "react-native";
-import { Text} from "@ui-kitten/components";
-import { Color } from "../../constants/theme";
-import { useAuth } from "../../services/authContext";
+import { Color } from "@/constants/theme";
+import { useInicioViewModel } from "@/viewModels/tabs/useInicioViewModel";
 
-export default function Index() {
-  const router = useRouter();
-  const { user, loading } = useAuth();
-  const nombreCompleto = user?.nombre;
+export default function InicioView() {
+  const { usuario, cargando, nombreCompleto } = useInicioViewModel();
 
-  if (loading) {
+  if (cargando) {
     return null;
   }
 
-  if (!user) {
+  if (!usuario) {
     return <Redirect href="/login" />;
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-
+    <SafeAreaView style={styles.contenedor}>
+      <View style={styles.contenido}>
         {/* BIENVENIDA */}
         <View style={styles.bienvenida}>
           <Avatar
@@ -34,19 +34,18 @@ export default function Index() {
             ¡Hola, {nombreCompleto}!
           </Text>
         </View>
-
       </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  contenedor: {
     flex: 1,
     backgroundColor: Color.background,
   },
 
-  content: {
+  contenido: {
     flex: 1,
     paddingHorizontal: 24,
     paddingTop: 25,

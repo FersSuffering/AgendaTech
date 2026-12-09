@@ -1,6 +1,6 @@
-import { StyleSheet, StyleProp, TextStyle, ViewStyle } from 'react-native';
-import { Text, Input, InputProps } from '@ui-kitten/components';
-import { Color } from '../constants/theme';
+import { StyleSheet, StyleProp, TextStyle, ViewStyle } from "react-native";
+import { Text, Input, InputProps } from "@ui-kitten/components";
+import { Color } from "@/constants/theme";
 
 interface CampoProps extends InputProps {
   label: string;
@@ -8,6 +8,11 @@ interface CampoProps extends InputProps {
   textStyle?: StyleProp<TextStyle>;
 }
 
+/**
+ * Campo de texto con etiqueta superior.
+ * Acepta todas las props de `Input` de UI Kitten; `style` y `textStyle`
+ * se combinan con los estilos base.
+ */
 export default function Campo({
   label,
   style,
@@ -16,12 +21,12 @@ export default function Campo({
 }: CampoProps) {
   return (
     <>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.etiqueta}>{label}</Text>
       <Input
         size="large"
         status="basic"
         style={[styles.input, style]}
-        textStyle={[styles.inputText, textStyle]}
+        textStyle={[styles.textoInput, textStyle]}
         placeholderTextColor={Color.secondaryText}
         {...inputProps}
       />
@@ -30,9 +35,9 @@ export default function Campo({
 }
 
 const styles = StyleSheet.create({
-  label: {
+  etiqueta: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
     color: Color.text,
     marginBottom: 10,
   },
@@ -42,7 +47,7 @@ const styles = StyleSheet.create({
     borderColor: Color.border,
     marginBottom: 23,
   },
-  inputText: {
+  textoInput: {
     fontSize: 14,
     color: Color.text,
   },

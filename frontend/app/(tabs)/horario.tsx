@@ -1,42 +1,32 @@
-import { Avatar } from "@ui-kitten/components";
-import { Redirect, useRouter } from "expo-router";
+/**
+ * Vista de la pestaña "Horario" (pendiente de desarrollo).
+ * Por ahora solo muestra un texto de marcador.
+ */
+import { Text } from "@ui-kitten/components";
 import { SafeAreaView, StyleSheet, View } from "react-native";
-import { Text} from "@ui-kitten/components";
-import BotonPrimario from "../../components/BotonPrimario";
-import { Color } from "../../constants/theme";
-import { useAuth } from "../../services/authContext";
+import { Color } from "@/constants/theme";
 
-export default function Agenda() {
-  const router = useRouter();
-
+export default function HorarioView() {
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-
-      <Text> Página de Horario </Text>
-        
+    <SafeAreaView style={styles.contenedor}>
+      <View style={styles.contenido}>
+        <Text> Página de Horario </Text>
       </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  contenedor: {
     flex: 1,
     backgroundColor: Color.background,
   },
 
-  content: {
+  contenido: {
     flex: 1,
     paddingHorizontal: 24,
     paddingTop: 25,
     paddingBottom: 20,
     justifyContent: "space-between",
-  },
-
-  bienvenida: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
   },
 });

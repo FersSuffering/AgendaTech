@@ -1,11 +1,17 @@
+/**
+ * Layout de las pestañas principales.
+ * Define la barra de navegación inferior (UI Kitten) con las pestañas
+ * Inicio, Agenda, Horario y Ajustes, en ese orden.
+ */
 import { BottomNavigation, BottomNavigationTab } from "@ui-kitten/components";
 import { Tabs } from "expo-router";
+import { StyleSheet } from "react-native";
 import {
+  CalendarIcon,
   HomeIcon,
   PlannerIcon,
-  CalendarIcon,
   SettingsIcon,
-} from "../../constants/icons";
+} from "@/components/icons";
 
 export default function TabsLayout() {
   return (
@@ -15,10 +21,10 @@ export default function TabsLayout() {
       }}
       tabBar={({ state, navigateToTab }) => (
         <BottomNavigation
-          style={{ paddingBottom: 25 }}
+          style={styles.barraNavegacion}
           selectedIndex={state.index}
-          onSelect={(index) => {
-            navigateToTab(state.routes[index].key);
+          onSelect={(indice) => {
+            navigateToTab(state.routes[indice].key);
           }}
         >
           <BottomNavigationTab
@@ -58,3 +64,9 @@ export default function TabsLayout() {
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  barraNavegacion: {
+    paddingBottom: 25,
+  },
+});
