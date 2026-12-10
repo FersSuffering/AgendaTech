@@ -39,7 +39,7 @@
  */
 
 /** Versión actual del esquema; se guarda en `PRAGMA user_version`. */
-export const versionEsquemaActual = 3;
+export const versionEsquemaActual = 4;
 
 /** Días de la semana válidos para una clase (versión 2 del esquema; no editar). */
 const diasSemanaV2 = [
@@ -70,7 +70,8 @@ const patronFecha = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]";
 const patronHora = "[0-2][0-9]:[0-5][0-9]:[0-5][0-9]";
 const valoresRepeticion = "'Nula', 'Diaria', 'Semanal', 'Mensual', 'Semestral', 'Anual'";
 const valoresPrioridad = "'Alta', 'Media', 'Baja', 'Nula'";
-const valoresEstado = "'Pendiente', 'Hecho', 'Archivado'";
+const valoresEstadoV1 = "'Pendiente', 'Hecho', 'Archivado'";
+const valoresEstado = "'Pendiente', 'Hecho'";
 
 /**
  * Sentencias de cada versión del esquema. La clave es la versión a la que se
@@ -207,7 +208,7 @@ export const migraciones: Record<number, string> = {
       prioridad TEXT NOT NULL DEFAULT 'Nula'
         CHECK (prioridad IN (${valoresPrioridad})),
       estado TEXT NOT NULL DEFAULT 'Pendiente'
-        CHECK (estado IN (${valoresEstado})),
+        CHECK (estado IN (${valoresEstadoV1})),
       nota TEXT,
       eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
     );
@@ -230,7 +231,7 @@ export const migraciones: Record<number, string> = {
       prioridad TEXT NOT NULL DEFAULT 'Nula'
         CHECK (prioridad IN (${valoresPrioridad})),
       estado TEXT NOT NULL DEFAULT 'Pendiente'
-        CHECK (estado IN (${valoresEstado})),
+        CHECK (estado IN (${valoresEstadoV1})),
       nota TEXT,
       eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
     );
@@ -254,7 +255,7 @@ export const migraciones: Record<number, string> = {
       prioridad TEXT NOT NULL DEFAULT 'Nula'
         CHECK (prioridad IN (${valoresPrioridad})),
       estado TEXT NOT NULL DEFAULT 'Pendiente'
-        CHECK (estado IN (${valoresEstado})),
+        CHECK (estado IN (${valoresEstadoV1})),
       nota TEXT,
       eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
     );
@@ -306,5 +307,121 @@ export const migraciones: Record<number, string> = {
 
     CREATE INDEX IF NOT EXISTS ix_cola_usuario
       ON colaSincronizacion (idUsuario, idOperacion);
+  `,
+
+  /*
+   * Versión 4: "Archivado" deja de ser un valor de `estado` y pasa a ser una
+   * columna aparte (`archivado`, 0 o 1) en tareas, exámenes y recordatorios.
+   * `estado` queda solo en 'Pendiente' o 'Hecho'. Lo que estaba en estado
+   * 'Archivado' queda archivado y 'Pendiente'. SQLite no permite cambiar un
+   * CHECK, por eso se reconstruye cada tabla.
+   */
+  4: `
+    CREATE TABLE tareaNueva (
+      idTarea INTEGER PRIMARY KEY AUTOINCREMENT,
+      idServidor INTEGER UNIQUE,
+      idAsignatura INTEGER NOT NULL
+        REFERENCES asignatura (idAsignatura) ON DELETE CASCADE ON UPDATE CASCADE,
+      nombre TEXT NOT NULL,
+      fechaVencimiento TEXT NOT NULL DEFAULT (date('now', 'localtime'))
+        CHECK (fechaVencimiento GLOB '${patronFecha}'),
+      horaVencimiento TEXT NOT NULL DEFAULT '23:59:00'
+        CHECK (horaVencimiento GLOB '${patronHora}'),
+      prioridad TEXT NOT NULL DEFAULT 'Nula'
+        CHECK (prioridad IN (${valoresPrioridad})),
+      estado TEXT NOT NULL DEFAULT 'Pendiente'
+        CHECK (estado IN (${valoresEstado})),
+      archivado INTEGER NOT NULL DEFAULT 0 CHECK (archivado IN (0, 1)),
+      nota TEXT,
+      eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
+    );
+
+    INSERT INTO tareaNueva
+      (idTarea, idServidor, idAsignatura, nombre, fechaVencimiento,
+       horaVencimiento, prioridad, estado, archivado, nota, eliminada)
+    SELECT idTarea, idServidor, idAsignatura, nombre, fechaVencimiento,
+           horaVencimiento, prioridad,
+           CASE estado WHEN 'Hecho' THEN 'Hecho' ELSE 'Pendiente' END,
+           CASE estado WHEN 'Archivado' THEN 1 ELSE 0 END,
+           nota, eliminada
+    FROM tarea;
+
+    DROP TABLE tarea;
+    ALTER TABLE tareaNueva RENAME TO tarea;
+    CREATE INDEX IF NOT EXISTS ix_tarea_asignatura_fecha
+      ON tarea (idAsignatura, fechaVencimiento);
+
+    CREATE TABLE examenNuevo (
+      idExamen INTEGER PRIMARY KEY AUTOINCREMENT,
+      idServidor INTEGER UNIQUE,
+      idAsignatura INTEGER NOT NULL
+        REFERENCES asignatura (idAsignatura) ON DELETE CASCADE ON UPDATE CASCADE,
+      nombre TEXT NOT NULL,
+      tipo TEXT NOT NULL DEFAULT 'Escrito'
+        CHECK (tipo IN ('Escrito', 'Oral', 'Practico')),
+      fechaVencimiento TEXT NOT NULL DEFAULT (date('now', 'localtime'))
+        CHECK (fechaVencimiento GLOB '${patronFecha}'),
+      horaVencimiento TEXT NOT NULL DEFAULT '23:59:00'
+        CHECK (horaVencimiento GLOB '${patronHora}'),
+      prioridad TEXT NOT NULL DEFAULT 'Nula'
+        CHECK (prioridad IN (${valoresPrioridad})),
+      estado TEXT NOT NULL DEFAULT 'Pendiente'
+        CHECK (estado IN (${valoresEstado})),
+      archivado INTEGER NOT NULL DEFAULT 0 CHECK (archivado IN (0, 1)),
+      nota TEXT,
+      eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
+    );
+
+    INSERT INTO examenNuevo
+      (idExamen, idServidor, idAsignatura, nombre, tipo, fechaVencimiento,
+       horaVencimiento, prioridad, estado, archivado, nota, eliminada)
+    SELECT idExamen, idServidor, idAsignatura, nombre, tipo, fechaVencimiento,
+           horaVencimiento, prioridad,
+           CASE estado WHEN 'Hecho' THEN 'Hecho' ELSE 'Pendiente' END,
+           CASE estado WHEN 'Archivado' THEN 1 ELSE 0 END,
+           nota, eliminada
+    FROM examen;
+
+    DROP TABLE examen;
+    ALTER TABLE examenNuevo RENAME TO examen;
+    CREATE INDEX IF NOT EXISTS ix_examen_asignatura_fecha
+      ON examen (idAsignatura, fechaVencimiento);
+
+    CREATE TABLE recordatorioNuevo (
+      idRecordatorio INTEGER PRIMARY KEY AUTOINCREMENT,
+      idServidor INTEGER UNIQUE,
+      idAgenda INTEGER NOT NULL
+        REFERENCES agenda (idAgenda) ON DELETE CASCADE ON UPDATE CASCADE,
+      nombre TEXT NOT NULL,
+      color TEXT NOT NULL,
+      repeticion TEXT NOT NULL DEFAULT 'Nula'
+        CHECK (repeticion IN (${valoresRepeticion})),
+      fechaBase TEXT NOT NULL DEFAULT (date('now', 'localtime'))
+        CHECK (fechaBase GLOB '${patronFecha}'),
+      horaVencimiento TEXT NOT NULL DEFAULT '23:59:00'
+        CHECK (horaVencimiento GLOB '${patronHora}'),
+      prioridad TEXT NOT NULL DEFAULT 'Nula'
+        CHECK (prioridad IN (${valoresPrioridad})),
+      estado TEXT NOT NULL DEFAULT 'Pendiente'
+        CHECK (estado IN (${valoresEstado})),
+      archivado INTEGER NOT NULL DEFAULT 0 CHECK (archivado IN (0, 1)),
+      nota TEXT,
+      eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
+    );
+
+    INSERT INTO recordatorioNuevo
+      (idRecordatorio, idServidor, idAgenda, nombre, color, repeticion,
+       fechaBase, horaVencimiento, prioridad, estado, archivado, nota, eliminada)
+    SELECT idRecordatorio, idServidor, idAgenda, nombre, color, repeticion,
+           fechaBase, horaVencimiento, prioridad,
+           CASE estado WHEN 'Hecho' THEN 'Hecho' ELSE 'Pendiente' END,
+           CASE estado WHEN 'Archivado' THEN 1 ELSE 0 END,
+           nota, eliminada
+    FROM recordatorio;
+
+    DROP TABLE recordatorio;
+    ALTER TABLE recordatorioNuevo RENAME TO recordatorio;
+    CREATE INDEX IF NOT EXISTS ix_recordatorio_agenda_fecha
+      ON recordatorio (idAgenda, fechaBase);
   `,
 };

@@ -162,7 +162,8 @@ create table if not exists tarea (
     fechaVencimiento date not null default (current_date),
     horaVencimiento time not null default '23:59:00',
     prioridad enum('Alta', 'Media', 'Baja', 'Nula') not null default 'Nula',
-    estado enum('Pendiente', 'Hecho', 'Archivado') not null default 'Pendiente',
+    estado enum('Pendiente', 'Hecho') not null default 'Pendiente',
+    archivado boolean not null default false,
     nota text null,
 
     foreign key (idAsignatura) references asignatura(idAsignatura)
@@ -180,7 +181,8 @@ create table if not exists examen (
     fechaVencimiento date not null default (current_date),
     horaVencimiento time not null default '23:59:00',
     prioridad enum('Alta', 'Media', 'Baja', 'Nula') not null default 'Nula',
-    estado enum('Pendiente', 'Hecho', 'Archivado') not null default 'Pendiente',
+    estado enum('Pendiente', 'Hecho') not null default 'Pendiente',
+    archivado boolean not null default false,
     nota text null,
 
     foreign key (idAsignatura) references asignatura(idAsignatura)
@@ -200,7 +202,8 @@ create table if not exists recordatorio (
     fechaBase date not null default (current_date),
     horaVencimiento time not null default '23:59:00',
     prioridad enum('Alta', 'Media', 'Baja', 'Nula') not null default 'Nula',
-    estado enum('Pendiente', 'Hecho', 'Archivado') not null default 'Pendiente',
+    estado enum('Pendiente', 'Hecho') not null default 'Pendiente',
+    archivado boolean not null default false,
     nota text null,
 
     foreign key (idAgenda) references agenda(idAgenda)

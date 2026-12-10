@@ -46,6 +46,8 @@ export function useRecordatoriosViewModel(idRecordatorio?: number) {
   const [color, setColor] = useState("#6035E8");
   const [prioridad, setPrioridad] = useState<Prioridad>("Nula");
   const [estadoMarcado, setEstadoMarcado] = useState(false);
+  // Solo lectura aquí: archivar / desarchivar se hace deslizando en la Agenda.
+  const [archivado, setArchivado] = useState(false);
   const [guardando, setGuardando] = useState(false);
 
   const cargar = useCallback(async () => {
@@ -75,6 +77,7 @@ export function useRecordatoriosViewModel(idRecordatorio?: number) {
         setColor(r.color);
         setPrioridad(r.prioridad);
         setEstadoMarcado(r.estado === "Hecho");
+        setArchivado(!!r.archivado);
       } catch (error: any) {
         Alert.alert("Error", error?.message || "No fue posible cargar el recordatorio.");
       }
@@ -132,6 +135,6 @@ export function useRecordatoriosViewModel(idRecordatorio?: number) {
     recordatorios, nombre, setNombre, nota, setNota,
     fechaBase, setFechaBase, horaVencimiento, setHoraVencimiento,
     repeticion, setRepeticion, color, setColor, prioridad, setPrioridad,
-    estadoMarcado, setEstadoMarcado, guardando, guardar, cargar, editando,
+    estadoMarcado, setEstadoMarcado, archivado, guardando, guardar, cargar, editando,
   };
 }

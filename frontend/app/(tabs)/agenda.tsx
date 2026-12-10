@@ -1,32 +1,64 @@
 /**
- * Vista de la pestaña "Agenda" (pendiente de desarrollo).
- * Por ahora solo muestra un texto de marcador.
+ * Vista de la pestaña "Agenda": lista los recordatorios de la agenda activa
+ * agrupados por fecha. La lógica vive en `useAgendaTabViewModel`.
  */
 import { Text } from "@ui-kitten/components";
-import { SafeAreaView, StyleSheet, View } from "react-native";
+import { SafeAreaView, ScrollView, StyleSheet, View } from "react-native";
+import FiltroEstados from "@/components/agendas/filtroEstados";
+import TarjetaRecordatorio from "@/components/agendas/tarjetaRecordatorio";
 import { Color } from "@/constants/theme";
+import { formatearFecha } from "@/utils/fechas";
+import { useAgendaTabViewModel } from "@/viewModels/agendas/useAgendaTabViewModel";
 
 export default function AgendaView() {
+  const {
+    grupos, total, visibles, filtro, setFiltro, cargando, hoy, cambiarEstado, cambiarArchivado, eliminar, editar,
+  } = useAgendaTabViewModel();
+
   return (
     <SafeAreaView style={styles.contenedor}>
-      <View style={styles.contenido}>
-        <Text> Página de Agenda </Text>
-      </View>
+      <ScrollView contentContainerStyle={styles.contenido}>
+        <Text category="h4" style={styles.titulo}>Agenda</Text>
+
+        <FiltroEstados seleccionado={filtro} onSeleccionar={setFiltro} />
+
+        {!cargando && total === 0 && (
+          <Text style={styles.vacio}>
+            Aún no tienes recordatorios. Usa el botón + para crear uno.
+          </Text>
+        )}
+
+        {!cargando && total > 0 && visibles === 0 && (
+          <Text style={styles.vacio}>No hay recordatorios con este estado.</Text>
+        )}
+
+        {grupos.map((grupo) => (
+          <View key={grupo.fecha} style={styles.grupo}>
+            <Text style={styles.fecha}>
+              {grupo.fecha === hoy ? "Hoy · " : ""}{formatearFecha(grupo.fecha)}
+            </Text>
+            {grupo.recordatorios.map((r) => (
+              <TarjetaRecordatorio
+                key={r.idRecordatorio}
+                recordatorio={r}
+                onEditar={editar}
+                onCambiarEstado={cambiarEstado}
+                onCambiarArchivado={cambiarArchivado}
+                onEliminar={eliminar}
+              />
+            ))}
+          </View>
+        ))}
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  contenedor: {
-    flex: 1,
-    backgroundColor: Color.background,
-  },
-
-  contenido: {
-    flex: 1,
-    paddingHorizontal: 24,
-    paddingTop: 25,
-    paddingBottom: 20,
-    justifyContent: "space-between",
-  },
+  contenedor: { flex: 1, backgroundColor: Color.background },
+  contenido: { paddingHorizontal: 24, paddingTop: 25, paddingBottom: 30 },
+  titulo: { color: Color.text, fontWeight: "bold", marginBottom: 18 },
+  vacio: { color: Color.secondaryText, fontSize: 14, textAlign: "center", marginTop: 40 },
+  grupo: { marginBottom: 18 },
+  fecha: { color: Color.secondaryText, fontSize: 13, fontWeight: "700", marginBottom: 8 },
 });

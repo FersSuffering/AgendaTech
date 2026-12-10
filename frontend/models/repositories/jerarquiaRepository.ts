@@ -101,6 +101,7 @@ const esquemaTarea: EsquemaTabla<Tarea> = {
     "horaVencimiento",
     "prioridad",
     "estado",
+    "archivado",
     "nota",
   ],
   nombreUnico: false,
@@ -110,6 +111,7 @@ const esquemaTarea: EsquemaTabla<Tarea> = {
     f.horaVencimiento,
     f.prioridad,
     f.estado,
+    aEntero(f.archivado),
     f.nota,
   ],
 };
@@ -125,6 +127,7 @@ const esquemaExamen: EsquemaTabla<Examen> = {
     "horaVencimiento",
     "prioridad",
     "estado",
+    "archivado",
     "nota",
   ],
   nombreUnico: false,
@@ -135,6 +138,7 @@ const esquemaExamen: EsquemaTabla<Examen> = {
     f.horaVencimiento,
     f.prioridad,
     f.estado,
+    aEntero(f.archivado),
     f.nota,
   ],
 };
@@ -151,6 +155,7 @@ const esquemaRecordatorio: EsquemaTabla<Recordatorio> = {
     "horaVencimiento",
     "prioridad",
     "estado",
+    "archivado",
     "nota",
   ],
   nombreUnico: false,
@@ -162,6 +167,7 @@ const esquemaRecordatorio: EsquemaTabla<Recordatorio> = {
     f.horaVencimiento,
     f.prioridad,
     f.estado,
+    aEntero(f.archivado),
     f.nota,
   ],
 };

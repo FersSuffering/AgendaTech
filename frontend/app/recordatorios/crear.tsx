@@ -37,7 +37,7 @@ export default function CrearRecordatorioView() {
     nombre, setNombre, nota, setNota, fechaBase, setFechaBase,
     horaVencimiento, setHoraVencimiento, repeticion, setRepeticion,
     color, setColor, prioridad, setPrioridad, estadoMarcado,
-    setEstadoMarcado, guardando, guardar, editando,
+    setEstadoMarcado, archivado, guardando, guardar, editando,
   } = useRecordatoriosViewModel(idEdicion);
 
   const [menu, setMenu] = useState<"repeticion" | "prioridad" | null>(null);
@@ -72,6 +72,7 @@ export default function CrearRecordatorioView() {
           <CheckBox
             checked={estadoMarcado}
             onChange={setEstadoMarcado}
+            disabled={archivado}
             status="primary"
             accessibilityLabel={estadoMarcado ? "Hecho" : "Pendiente"}
           />

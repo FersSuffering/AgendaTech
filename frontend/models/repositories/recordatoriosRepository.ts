@@ -20,6 +20,8 @@ export interface NuevoRecordatorio {
   repeticion: Repeticion;
   prioridad: Prioridad;
   estado: Estado;
+  /** Al crear es `false`; al editar, si no se indica se conserva el valor actual. */
+  archivado?: boolean;
 }
 
 export interface FilaRecordatorio extends Recordatorio {
@@ -33,7 +35,7 @@ export const listarRecordatoriosLocales = async (
   const db = await obtenerBaseDatos();
   return db.getAllAsync<Recordatorio>(
     `SELECT r.idRecordatorio, r.idAgenda, r.nombre, r.color, r.repeticion,
-            r.fechaBase, r.horaVencimiento, r.prioridad, r.estado, r.nota
+            r.fechaBase, r.horaVencimiento, r.prioridad, r.estado, r.archivado, r.nota
      FROM recordatorio r
      INNER JOIN agenda a ON a.idAgenda = r.idAgenda
      WHERE a.idUsuario = ? AND a.estatus = 1
@@ -62,11 +64,11 @@ export const crearRecordatorioLocal = (
       const resultado = await db.runAsync(
         `INSERT INTO recordatorio
           (idAgenda, nombre, color, repeticion, fechaBase, horaVencimiento,
-           prioridad, estado, nota)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           prioridad, estado, archivado, nota)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           agenda.idAgenda, datos.nombre, datos.color, datos.repeticion,
-          datos.fechaBase, datos.horaVencimiento, datos.prioridad, datos.estado, datos.nota,
+          datos.fechaBase, datos.horaVencimiento, datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.nota,
         ],
       );
       idRecordatorio = resultado.lastInsertRowId;
@@ -140,11 +142,13 @@ export const editarRecordatorioLocal = (
       await db.runAsync(
         `UPDATE recordatorio
          SET nombre = ?, color = ?, repeticion = ?, fechaBase = ?,
-             horaVencimiento = ?, prioridad = ?, estado = ?, nota = ?
+             horaVencimiento = ?, prioridad = ?, estado = ?,
+             archivado = COALESCE(?, archivado), nota = ?
          WHERE idRecordatorio = ?`,
         [
           datos.nombre, datos.color, datos.repeticion, datos.fechaBase,
-          datos.horaVencimiento, datos.prioridad, datos.estado, datos.nota,
+          datos.horaVencimiento, datos.prioridad, datos.estado,
+          datos.archivado === undefined ? null : datos.archivado ? 1 : 0, datos.nota,
           idRecordatorio,
         ],
       );
@@ -164,11 +168,11 @@ export const editarRecordatorioLocal = (
     });
   });
 
-/** Cambia solo el estado (Pendiente / Hecho / Archivado) y lo encola. */
-export const cambiarEstadoRecordatorioLocal = async (
+/** Cambia solo uno o ambos campos de estado (`estado`, `archivado`) y lo encola. */
+const cambiarCamposRecordatorio = async (
   idUsuario: number,
   idRecordatorio: number,
-  estado: Estado,
+  cambios: { estado?: Estado; archivado?: boolean },
 ): Promise<void> => {
   const actual = await obtenerRecordatorioPorId(idRecordatorio);
   if (!actual) throw new Error("Recordatorio no encontrado.");
@@ -181,9 +185,24 @@ export const cambiarEstadoRecordatorioLocal = async (
     horaVencimiento: actual.horaVencimiento,
     repeticion: actual.repeticion,
     prioridad: actual.prioridad,
-    estado,
+    estado: cambios.estado ?? actual.estado,
+    archivado: cambios.archivado ?? !!actual.archivado,
   });
 };
+
+/** Cambia solo el estado (Pendiente / Hecho) y lo encola. */
+export const cambiarEstadoRecordatorioLocal = (
+  idUsuario: number,
+  idRecordatorio: number,
+  estado: Estado,
+): Promise<void> => cambiarCamposRecordatorio(idUsuario, idRecordatorio, { estado });
+
+/** Archiva o desarchiva un recordatorio (no modifica su estado) y lo encola. */
+export const cambiarArchivadoRecordatorioLocal = (
+  idUsuario: number,
+  idRecordatorio: number,
+  archivado: boolean,
+): Promise<void> => cambiarCamposRecordatorio(idUsuario, idRecordatorio, { archivado });
 
 /**
  * Elimina un recordatorio del dispositivo y lo encola.

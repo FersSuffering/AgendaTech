@@ -29,31 +29,42 @@ interface Props {
   recordatorio: Recordatorio;
   onEditar: (id: number) => void;
   onCambiarEstado: (id: number, estado: Estado) => void;
-  onEliminar: (id: number) => void;
+  onCambiarArchivado: (id: number, archivado: boolean) => void | Promise<void>;
+  onEliminar: (id: number) => void | Promise<void>;
 }
 
 /**
  * Tarjeta de recordatorio con:
  * - checkbox: marca Hecho / Pendiente,
  * - toque: abre la edición,
- * - deslizar a la derecha: archiva,
+ * - deslizar a la derecha: archiva (o desarchiva si ya estaba archivado),
  * - deslizar a la izquierda: elimina (pide confirmación).
+ * Un recordatorio archivado conserva su estado real (Pendiente / Hecho) pero su
+ * checkbox queda deshabilitado hasta que se desarchive.
  * El botón de cada acción solo aparece mientras se desliza.
  */
 export default function TarjetaRecordatorio({
-  recordatorio, onEditar, onCambiarEstado, onEliminar,
+  recordatorio, onEditar, onCambiarEstado, onCambiarArchivado, onEliminar,
 }: Props) {
   const desplazamiento = useRef(new Animated.Value(0)).current;
   // El PanResponder se crea una sola vez: lee siempre las props más recientes.
-  const propsRef = useRef({ recordatorio, onCambiarEstado, onEliminar });
-  propsRef.current = { recordatorio, onCambiarEstado, onEliminar };
+  const propsRef = useRef({ recordatorio, onCambiarArchivado, onEliminar });
+  propsRef.current = { recordatorio, onCambiarArchivado, onEliminar };
 
   const volver = () =>
     Animated.spring(desplazamiento, { toValue: 0, useNativeDriver: true }).start();
 
-  const salir = (hacia: number, alTerminar: () => void) =>
+  /**
+   * Saca la tarjeta de la pantalla, ejecuta la acción y, al terminar, la deja
+   * en su sitio. Así, si el recordatorio sigue en la lista (p. ej. en "Todos")
+   * no queda desplazado con el botón de la acción a la vista; si ya no se
+   * muestra, el componente se desmonta y todo desaparece con él.
+   */
+  const salir = (hacia: number, accion: () => void | Promise<void>) =>
     Animated.timing(desplazamiento, { toValue: hacia, duration: 160, useNativeDriver: true })
-      .start(alTerminar);
+      .start(() => {
+        Promise.resolve(accion()).finally(() => desplazamiento.setValue(0));
+      });
 
   const panResponder = useRef(
     PanResponder.create({
@@ -62,9 +73,10 @@ export default function TarjetaRecordatorio({
         Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
       onPanResponderMove: (_e, g) => desplazamiento.setValue(g.dx),
       onPanResponderRelease: (_e, g) => {
-        const { recordatorio: r, onCambiarEstado: cambiar, onEliminar: eliminar } = propsRef.current;
+        const { recordatorio: r, onCambiarArchivado: archivar, onEliminar: eliminar } = propsRef.current;
         if (g.dx >= UMBRAL) {
-          salir(500, () => cambiar(r.idRecordatorio, "Archivado"));
+          // Alterna: archiva si no lo estaba, desarchiva si ya lo estaba.
+          salir(500, () => archivar(r.idRecordatorio, !r.archivado));
         } else if (g.dx <= -UMBRAL) {
           volver();
           Alert.alert(
@@ -88,6 +100,7 @@ export default function TarjetaRecordatorio({
   ).current;
 
   const hecho = recordatorio.estado === "Hecho";
+  const archivado = !!recordatorio.archivado;
 
   // Cada botón es invisible en reposo y aparece al deslizar hacia su lado.
   const opacidadArchivar = desplazamiento.interpolate({
@@ -104,7 +117,11 @@ export default function TarjetaRecordatorio({
         pointerEvents="none"
         style={[styles.accion, styles.accionArchivar, { opacity: opacidadArchivar }]}
       >
-        <Icon name="archive-outline" fill={Color.white} style={styles.iconoAccion} />
+        <Icon
+          name={archivado ? "undo-outline" : "archive-outline"}
+          fill={Color.white}
+          style={styles.iconoAccion}
+        />
       </Animated.View>
       <Animated.View
         pointerEvents="none"
@@ -117,11 +134,12 @@ export default function TarjetaRecordatorio({
         style={{ transform: [{ translateX: desplazamiento }] }}
         {...panResponder.panHandlers}
       >
-        <Pressable style={styles.tarjeta} onPress={() => onEditar(recordatorio.idRecordatorio)}>
+        <Pressable style={[styles.tarjeta, archivado && styles.tarjetaArchivada]} onPress={() => onEditar(recordatorio.idRecordatorio)}>
           <View style={[styles.franja, { backgroundColor: recordatorio.color }]} />
 
           <CheckBox
             checked={hecho}
+            disabled={archivado}
             status="primary"
             onChange={(marcado) =>
               onCambiarEstado(recordatorio.idRecordatorio, marcado ? "Hecho" : "Pendiente")
@@ -174,6 +192,7 @@ const styles = StyleSheet.create({
     shadowColor: Color.cardShadow, shadowOpacity: 0.05, shadowRadius: 10,
     shadowOffset: { width: 0, height: 3 }, elevation: 1,
   },
+  tarjetaArchivada: { opacity: 0.6 },
   franja: { width: 6, alignSelf: "stretch", borderRadius: 3 },
   informacion: { flex: 1, gap: 4 },
   nombre: { color: Color.text, fontSize: 16, fontWeight: "bold" },

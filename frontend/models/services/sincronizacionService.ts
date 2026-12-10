@@ -212,7 +212,8 @@ const manejadorAgenda: ManejadorEntidad = {
 /** Datos de un recordatorio local en la forma que acepta el servidor. */
 const datosParaServidor = (r: {
   nombre: string; color: string; repeticion: string; fechaBase: string;
-  horaVencimiento: string; prioridad: string; estado: string; nota: string | null;
+  horaVencimiento: string; prioridad: string; estado: string; archivado: boolean | number;
+  nota: string | null;
 }) => ({
   nombre: r.nombre,
   color: r.color,
@@ -221,6 +222,7 @@ const datosParaServidor = (r: {
   horaVencimiento: r.horaVencimiento,
   prioridad: r.prioridad,
   estado: r.estado,
+  archivado: !!r.archivado,
   nota: r.nota,
 });
 

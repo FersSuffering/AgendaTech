@@ -22,8 +22,8 @@ export type Repeticion =
 /** Prioridad de una tarea, examen o recordatorio. */
 export type Prioridad = "Alta" | "Media" | "Baja" | "Nula";
 
-/** Estado de una tarea, examen o recordatorio. */
-export type Estado = "Pendiente" | "Hecho" | "Archivado";
+/** Estado de una tarea, examen o recordatorio (archivar es un campo aparte: `archivado`). */
+export type Estado = "Pendiente" | "Hecho";
 
 /** Tipo de examen. */
 export type TipoExamen = "Escrito" | "Oral" | "Practico";
@@ -72,6 +72,8 @@ export interface Tarea {
   horaVencimiento: string;
   prioridad: Prioridad;
   estado: Estado;
+  /** Independiente del estado; el servidor lo envía como 0/1. */
+  archivado: boolean | number;
   nota: string | null;
 }
 
@@ -85,6 +87,8 @@ export interface Examen {
   horaVencimiento: string;
   prioridad: Prioridad;
   estado: Estado;
+  /** Independiente del estado; el servidor lo envía como 0/1. */
+  archivado: boolean | number;
   nota: string | null;
 }
 
@@ -99,6 +103,8 @@ export interface Recordatorio {
   horaVencimiento: string;
   prioridad: Prioridad;
   estado: Estado;
+  /** Independiente del estado; el servidor lo envía como 0/1. */
+  archivado: boolean | number;
   nota: string | null;
 }
 

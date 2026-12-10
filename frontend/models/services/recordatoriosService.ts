@@ -13,6 +13,7 @@ export interface DatosRecordatorioServidor {
   horaVencimiento: string;
   prioridad: string;
   estado: string;
+  archivado: boolean;
   nota: string | null;
 }
 

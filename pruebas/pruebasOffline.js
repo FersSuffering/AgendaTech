@@ -295,9 +295,9 @@ async function reiniciar() {
 const pruebas = [];
 const prueba = (nombre, fn) => pruebas.push({ nombre, fn });
 
-prueba("migración: user_version = 3 y tablas creadas", async () => {
+prueba("migración: user_version = 4 y tablas creadas", async () => {
   const db = await obtenerBaseDatos();
-  assert.equal((await db.getFirstAsync("PRAGMA user_version")).user_version, 3);
+  assert.equal((await db.getFirstAsync("PRAGMA user_version")).user_version, 4);
   const t = (await db.getAllAsync("SELECT name FROM sqlite_master WHERE type='table'")).map((x) => x.name);
   for (const n of ["agenda", "sesion", "colaSincronizacion", "semestre", "asignatura", "clase", "tarea", "examen", "recordatorio"]) assert.ok(t.includes(n), n);
 });
@@ -682,6 +682,49 @@ prueba("migración 3: las operaciones que ya estaban en la cola se conservan con
   ]);
   assert.throws(() => d.exec("INSERT INTO colaSincronizacion (idUsuario, entidad, accion, idLocal) VALUES (1,'otra','crear',1)"));
   assert.ok(d.prepare("SELECT name FROM sqlite_master WHERE name='ix_cola_usuario'").get());
+});
+
+prueba("migración 4: 'Archivado' pasa a la columna archivado y estado queda solo en Pendiente/Hecho", async () => {
+  const d = new BaseSqlite(":memory:");
+  d.exec("PRAGMA foreign_keys = ON");
+  d.exec(migraciones[1]); d.exec(migraciones[2]); d.exec(migraciones[3]);
+  d.exec(`INSERT INTO agenda (idUsuario, nombre, estatus) VALUES (1,'A',1)`);
+  d.exec(`INSERT INTO recordatorio (idAgenda, nombre, color, estado) VALUES
+    (1,'p','#6035E8','Pendiente'),(1,'h','#6035E8','Hecho'),(1,'a','#6035E8','Archivado')`);
+  d.exec(migraciones[4]);
+  const filas = d.prepare("SELECT nombre, estado, archivado FROM recordatorio ORDER BY idRecordatorio").all().map((f) => ({ ...f }));
+  assert.deepEqual(filas, [
+    { nombre: "p", estado: "Pendiente", archivado: 0 },
+    { nombre: "h", estado: "Hecho", archivado: 0 },
+    { nombre: "a", estado: "Pendiente", archivado: 1 },
+  ]);
+  assert.throws(() => d.exec("INSERT INTO recordatorio (idAgenda, nombre, color, estado) VALUES (1,'x','#000000','Archivado')"));
+  for (const n of ["ix_tarea_asignatura_fecha", "ix_examen_asignatura_fecha", "ix_recordatorio_agenda_fecha"]) {
+    assert.ok(d.prepare("SELECT name FROM sqlite_master WHERE name=?").get(n), n);
+  }
+  // Las tablas de tareas y exámenes también aceptan la columna nueva.
+  d.exec("INSERT INTO semestre (idAgenda, nombre, estatus) VALUES (1,'S',1)");
+});
+
+prueba("archivar y desarchivar un recordatorio no cambia su estado (ni al editar o cambiar el estado después)", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  const id = await recs.crearRecordatorioLocal(U, { nombre: "Pagar", nota: null, color: "#6035E8", fechaBase: "2026-03-01", horaVencimiento: "09:00:00", repeticion: "Nula", prioridad: "Nula", estado: "Hecho" });
+  await recs.cambiarArchivadoRecordatorioLocal(U, id, true);
+  let [r] = await recs.listarRecordatoriosLocales(U);
+  assert.equal(r.estado, "Hecho"); assert.equal(r.archivado, 1);
+  // Editar los datos sin indicar `archivado` lo conserva.
+  await recs.editarRecordatorioLocal(U, id, { nombre: "Pagar luz", nota: null, color: "#6035E8", fechaBase: "2026-03-01", horaVencimiento: "09:00:00", repeticion: "Nula", prioridad: "Nula", estado: "Hecho" });
+  [r] = await recs.listarRecordatoriosLocales(U);
+  assert.equal(r.archivado, 1); assert.equal(r.nombre, "Pagar luz");
+  await recs.cambiarArchivadoRecordatorioLocal(U, id, false);
+  [r] = await recs.listarRecordatoriosLocales(U);
+  assert.equal(r.estado, "Hecho"); assert.equal(r.archivado, 0);
+  // Cambiar el estado de un archivado tampoco lo desarchiva.
+  await recs.cambiarArchivadoRecordatorioLocal(U, id, true);
+  await recs.cambiarEstadoRecordatorioLocal(U, id, "Pendiente");
+  [r] = await recs.listarRecordatoriosLocales(U);
+  assert.equal(r.estado, "Pendiente"); assert.equal(r.archivado, 1);
+  assert.equal(await cola.contarOperacionesPendientes(U), 1, "todo se fusiona con la creación pendiente");
 });
 
 prueba("una operación de una entidad sin manejador se descarta y no bloquea la cola", async () => {
