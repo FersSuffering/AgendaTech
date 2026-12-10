@@ -19,8 +19,17 @@ app.use((req, res, next) => {
     console.log("Ruta:", req.url);
     console.log("Hora:", new Date().toLocaleTimeString());
 
+    // Guarda el mensaje de la respuesta JSON para distinguir, p. ej., un 404 del
+    // enrutador ("Ruta no encontrada.") de uno del controlador ("Agenda no encontrada.").
+    const jsonOriginal = res.json.bind(res);
+    res.json = (cuerpo) => {
+        res.locals.mensaje = cuerpo && cuerpo.mensaje;
+        return jsonOriginal(cuerpo);
+    };
+
     res.on("finish", () => {
         console.log("Respuesta enviada:", res.statusCode);
+        if (res.locals.mensaje) console.log("Mensaje:", res.locals.mensaje);
         console.log("==================================");
     });
 
@@ -46,6 +55,9 @@ app.use("/api/semestres", require("./routes/semestresRoutes"));
 
 // Rutas de asignaturas
 app.use("/api/asignaturas", require("./routes/asignaturasRoutes"));
+
+// Rutas de recordatorios
+app.use("/api/recordatorios", require("./routes/recordatoriosRoutes"));
 
 // Ruta inexistente
 app.use((req, res) => {

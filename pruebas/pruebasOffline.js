@@ -269,6 +269,7 @@ const repo = require(path.join(BUILD, "models/repositories/agendasRepository.js"
 const cola = require(path.join(BUILD, "models/repositories/colaSincronizacionRepository.js"));
 const sem = require(path.join(BUILD, "models/repositories/semestresRepository.js"));
 const asig = require(path.join(BUILD, "models/repositories/asignaturasRepository.js"));
+const recs = require(path.join(BUILD, "models/repositories/recordatoriosRepository.js"));
 const sesion = require(path.join(BUILD, "models/repositories/sesionRepository.js"));
 const { sincronizarDatos } = require(path.join(BUILD, "models/services/sincronizacionService.js"));
 const { obtenerBaseDatos } = require(path.join(BUILD, "models/database/baseDatos.js"));
@@ -792,6 +793,28 @@ prueba("asignatura creada en un semestre que también se creó sin conexión: se
   assert.equal(servidor.asignaturas[0].nombre, "Cálculo I"); assert.equal(servidor.asignaturas[0].aula, "B-204");
   const [despues] = await asig.listarAsignaturasLocales(s2.idSemestre);
   assert.equal(despues.idAsignatura, a.idAsignatura); assert.equal(despues.idServidor, servidor.asignaturas[0].idAsignatura);
+});
+
+prueba("servidor sin la ruta de recordatorios (404 'Ruta no encontrada.'): el recordatorio se conserva y NO bloquea el resto de la cola", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  const idAgenda = await agendaActivaId();
+  servidor.modo = "offline";
+  await recs.crearRecordatorioLocal(U, { nombre: "Pagar", nota: null, color: "#6035E8", fechaBase: "2026-03-01", horaVencimiento: "09:00:00", repeticion: "Nula", prioridad: "Nula", estado: "Pendiente" });
+  await sem.crearSemestreLocal(U, idAgenda, S2);
+  const a = await asig.crearAsignaturaLocal(U, (await sem.obtenerSemestreActivoLocal(idAgenda)).idSemestre, { nombre: "Física", color: "#2F80ED" });
+  servidor.modo = "ok";
+  const fetchOriginal = global.fetch;
+  global.fetch = async (url, op = {}) => (op.method === "POST" && /\/recordatorios$/.test(url))
+    ? resp(404, { mensaje: "Ruta no encontrada." }) : fetchOriginal(url, op);
+  try {
+    const r = await sync();
+    assert.equal(r.estado, "error"); assert.equal(r.rechazadas.length, 0);
+    assert.equal(servidor.semestres.some((x) => x.nombre === "Semestre 2"), true, "el semestre sí llegó al servidor");
+    assert.equal(servidor.asignaturas.some((x) => x.nombre === "Física"), true, "la asignatura sí llegó al servidor");
+    assert.equal(await cola.contarOperacionesPendientes(U), 1, "solo queda el recordatorio");
+    assert.equal((await recs.listarRecordatoriosLocales(U)).length, 1, "el recordatorio sigue en el dispositivo");
+  } finally { global.fetch = fetchOriginal; }
+  // Con el servidor actualizado, se envía.
 });
 
 prueba("editar una asignatura ya sincronizada varias veces sin conexión: gana lo último", async () => {

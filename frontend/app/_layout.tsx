@@ -27,6 +27,10 @@ export default function RootLayout() {
             <Stack screenOptions={{ headerShown: false }}>
               {/* Sin gesto de regresar: del inicio no se vuelve al login. */}
               <Stack.Screen name="(tabs)" options={{ gestureEnabled: false }} />
+              <Stack.Screen
+                name="recordatorios/crear"
+                options={{ presentation: "modal", animation: "slide_from_bottom" }}
+              />
             </Stack>
           </SyncProvider>
         </AuthProvider>

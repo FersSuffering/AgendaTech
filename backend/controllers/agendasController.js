@@ -1,4 +1,5 @@
 const pool = require("../config/database");
+const { validarRecordatorio } = require("./recordatoriosController");
 
 // LISTAR AGENDAS DEL USUARIO
 exports.listarAgendas = async (req, res) => {
@@ -459,5 +460,47 @@ exports.obtenerAgendaCompleta = async (req, res) => {
     return res.status(500).json({
       mensaje: "Error al obtener los datos de la agenda.",
     });
+  }
+};
+
+// CREAR RECORDATORIO
+exports.crearRecordatorio = async (req, res) => {
+  try {
+    const idUsuario = req.usuario.idUsuario;
+    const { idAgenda } = req.params;
+
+    if (!Number.isInteger(Number(idAgenda)) || Number(idAgenda) <= 0) {
+      return res.status(400).json({ mensaje: "El ID de la agenda no es válido." });
+    }
+
+    const { error, datos } = validarRecordatorio(req.body);
+    if (error) return res.status(400).json({ mensaje: error });
+
+    const [agendas] = await pool.execute(
+      "SELECT idAgenda FROM agenda WHERE idAgenda = ? AND idUsuario = ?",
+      [idAgenda, idUsuario],
+    );
+    if (!agendas.length) {
+      return res.status(404).json({ mensaje: "Agenda no encontrada." });
+    }
+
+    const [resultado] = await pool.execute(
+      `INSERT INTO recordatorio
+        (idAgenda, nombre, color, repeticion, fechaBase, horaVencimiento,
+         prioridad, estado, nota)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        idAgenda, datos.nombre, datos.color, datos.repeticion, datos.fechaBase,
+        datos.horaVencimiento, datos.prioridad, datos.estado, datos.nota,
+      ],
+    );
+
+    return res.status(201).json({
+      mensaje: "Recordatorio creado correctamente.",
+      recordatorio: { idRecordatorio: resultado.insertId },
+    });
+  } catch (error) {
+    console.error("Error creando recordatorio:", error);
+    return res.status(500).json({ mensaje: "Error al crear el recordatorio." });
   }
 };

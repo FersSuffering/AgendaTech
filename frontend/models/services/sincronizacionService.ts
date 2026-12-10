@@ -48,11 +48,20 @@ import {
   obtenerSemestrePorId,
   restaurarSemestreEliminado,
 } from "@/models/repositories/semestresRepository";
+import {
+  asignarIdServidorRecordatorio,
+  eliminarRecordatorioDefinitivamente,
+  eliminarRecordatorioLocalTrasRechazo,
+  restaurarRecordatorioEliminado,
+  obtenerAgendaServidorDeRecordatorio,
+  obtenerRecordatorioPorId,
+} from "@/models/repositories/recordatoriosRepository";
 import { reconciliarJerarquia } from "@/models/repositories/jerarquiaRepository";
 import type { AgendaCompleta } from "@/models/jerarquia";
 import { normalizarNombre } from "@/utils/texto";
 import {
   crearAgenda,
+  crearRecordatorio,
   editarAgenda,
   eliminarAgenda,
   listarAgendas,
@@ -65,6 +74,7 @@ import {
   eliminarAsignatura,
 } from "./asignaturasService";
 import { esErrorApi, esErrorDeRed, ErrorApi } from "./errorApi";
+import { editarRecordatorio, eliminarRecordatorio } from "./recordatoriosService";
 import {
   crearSemestre,
   editarSemestre,
@@ -198,6 +208,21 @@ const manejadorAgenda: ManejadorEntidad = {
   rechazoCumplido: (operacion, error) =>
     operacion.accion === "eliminar" && error.estado === 404,
 };
+
+/** Datos de un recordatorio local en la forma que acepta el servidor. */
+const datosParaServidor = (r: {
+  nombre: string; color: string; repeticion: string; fechaBase: string;
+  horaVencimiento: string; prioridad: string; estado: string; nota: string | null;
+}) => ({
+  nombre: r.nombre,
+  color: r.color,
+  repeticion: r.repeticion,
+  fechaBase: r.fechaBase,
+  horaVencimiento: r.horaVencimiento,
+  prioridad: r.prioridad,
+  estado: r.estado,
+  nota: r.nota,
+});
 
 /** Manejador de los semestres. Lee el estado local al enviar (gana lo último editado). */
 const manejadorSemestre: ManejadorEntidad = {
@@ -371,11 +396,124 @@ const manejadorAsignatura: ManejadorEntidad = {
     operacion.accion === "eliminar" && error.estado === 404,
 };
 
+/**
+ * El servidor no tiene la ruta de la operación (versión anterior en ejecución).
+ * La operación se difiere SIN bloquear las demás de la cola.
+ */
+class RutaNoDisponible extends Error {
+  constructor() {
+    super("El servidor aún no tiene habilitada esta función.");
+    Object.setPrototypeOf(this, RutaNoDisponible.prototype);
+    this.name = "RutaNoDisponible";
+  }
+}
+
+const esRutaNoDisponible = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  (error as { name?: unknown }).name === "RutaNoDisponible";
+
+/**
+ * Ejecuta una llamada de recordatorios. "Ruta no encontrada." (404 del
+ * enrutador, no "Recordatorio no encontrado.") significa que el servidor en
+ * ejecución es una versión anterior sin esas rutas: el cambio es válido, así
+ * que NO se descarta; queda en la cola y se reintenta.
+ */
+const conRutaDisponible = async <T,>(llamada: () => Promise<T>): Promise<T> => {
+  try {
+    return await llamada();
+  } catch (error) {
+    if (
+      esErrorApi(error) &&
+      error.estado === 404 &&
+      error.message === "Ruta no encontrada."
+    ) {
+      throw new RutaNoDisponible();
+    }
+    throw error;
+  }
+};
+
+/** Manejador de los recordatorios. Lee el estado local al enviar. */
+const manejadorRecordatorio: ManejadorEntidad = {
+  enviar: async (operacion) => {
+    const recordatorio = await obtenerRecordatorioPorId(operacion.idLocal);
+    if (!recordatorio) return;
+
+    switch (operacion.accion) {
+      case "crear": {
+        if (recordatorio.eliminada) return;
+        if (recordatorio.idServidor != null) return;
+
+        const idAgendaServidor = await obtenerAgendaServidorDeRecordatorio(operacion.idLocal);
+        if (idAgendaServidor == null) {
+          throw new Error("La agenda del recordatorio todavía no está sincronizada.");
+        }
+
+        const respuesta = await conRutaDisponible(() =>
+          crearRecordatorio(idAgendaServidor, datosParaServidor(recordatorio)),
+        );
+        const idServidor = respuesta?.recordatorio?.idRecordatorio;
+        if (typeof idServidor !== "number") {
+          throw new TypeError("Respuesta inválida del servidor al crear el recordatorio.");
+        }
+        await asignarIdServidorRecordatorio(operacion.idLocal, idServidor);
+        return;
+      }
+
+      case "editar": {
+        if (recordatorio.eliminada || recordatorio.idServidor == null) return;
+        const idServidor = recordatorio.idServidor;
+        await conRutaDisponible(() =>
+          editarRecordatorio(idServidor, datosParaServidor(recordatorio)),
+        );
+        return;
+      }
+
+      case "eliminar": {
+        if (recordatorio.idServidor == null) return;
+        const idServidor = recordatorio.idServidor;
+        await conRutaDisponible(() => eliminarRecordatorio(idServidor));
+        await eliminarRecordatorioDefinitivamente(recordatorio.idRecordatorio);
+        return;
+      }
+
+      case "seleccionar":
+        return;
+    }
+  },
+
+  deshacerRechazo: async (operacion, error) => {
+    switch (operacion.accion) {
+      case "crear":
+        await eliminarRecordatorioLocalTrasRechazo(operacion.idLocal);
+        break;
+
+      case "eliminar":
+        if (error.estado === 404) {
+          await eliminarRecordatorioDefinitivamente(operacion.idLocal);
+        } else {
+          await restaurarRecordatorioEliminado(operacion.idLocal);
+        }
+        break;
+
+      default:
+        // Editar: la descarga posterior del servidor corrige el estado.
+        break;
+    }
+  },
+
+  // Una eliminación que dio 404 se cumplió: no hay nada que informar.
+  rechazoCumplido: (operacion, error) =>
+    operacion.accion === "eliminar" && error.estado === 404,
+};
+
 /** Manejadores disponibles. Las demás entidades se agregan en etapas posteriores. */
 const manejadores: Partial<Record<Entidad, ManejadorEntidad>> = {
   agenda: manejadorAgenda,
   semestre: manejadorSemestre,
   asignatura: manejadorAsignatura,
+  recordatorio: manejadorRecordatorio,
 };
 
 /**
@@ -453,10 +591,14 @@ export const sincronizarDatos = async (
     ),
   });
 
+  // Operaciones que el servidor aún no puede atender: se conservan en la cola
+  // y el ciclo sigue con las demás (no deben bloquear agendas, semestres...).
+  const diferidas: number[] = [];
+
   try {
     // ---- 1. ENVIAR la cola, en orden ----
     while (true) {
-      const operacion = await obtenerPrimeraOperacion(idUsuario);
+      const operacion = await obtenerPrimeraOperacion(idUsuario, diferidas);
 
       if (!operacion) break;
 
@@ -475,6 +617,12 @@ export const sincronizarDatos = async (
         await manejador.enviar(operacion);
         await eliminarOperacion(operacion.idOperacion);
       } catch (error) {
+        if (esRutaNoDisponible(error)) {
+          await registrarFallo(operacion.idOperacion, (error as Error).message);
+          diferidas.push(operacion.idOperacion);
+          continue;
+        }
+
         if (esErrorApi(error)) {
           if (error.estado === 401) return await terminar("sesionExpirada");
 
@@ -505,6 +653,9 @@ export const sincronizarDatos = async (
         throw error;
       }
     }
+
+    // Quedaron operaciones sin enviar: se reintentan en el siguiente ciclo.
+    if (diferidas.length > 0) return await terminar("error");
 
     // ---- 2. TRAER las agendas del servidor y la jerarquía de la activa ----
     try {

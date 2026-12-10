@@ -17,6 +17,9 @@ router.post("/", agendasController.crearAgenda);
 // exámenes y recordatorios) en una sola respuesta
 router.get("/:idAgenda/completa", agendasController.obtenerAgendaCompleta);
 
+// Crear recordatorio de la agenda
+router.post("/:idAgenda/recordatorios", agendasController.crearRecordatorio);
+
 // Crear semestre en una agenda
 router.post("/:idAgenda/semestres", semestresController.crearSemestre);
 

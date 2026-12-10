@@ -257,19 +257,22 @@ export const eliminarOperacionesDeHijosDeAgenda = async (
  * Obtiene la operación más antigua del usuario que sigue pendiente.
  *
  * @param idUsuario - Usuario dueño de la cola.
- * @returns La operación o `null` si la cola está vacía.
+ * @param excluir - Operaciones que se omiten (las diferidas en este ciclo).
+ * @returns La operación o `null` si no queda ninguna por enviar.
  */
 export const obtenerPrimeraOperacion = async (
   idUsuario: number,
+  excluir: number[] = [],
 ): Promise<OperacionPendiente | null> => {
   const baseDatos = await obtenerBaseDatos();
+  const marcas = excluir.map(() => "?").join(", ");
 
   return await baseDatos.getFirstAsync<OperacionPendiente>(
     `SELECT * FROM colaSincronizacion
-     WHERE idUsuario = ?
+     WHERE idUsuario = ?${excluir.length ? ` AND idOperacion NOT IN (${marcas})` : ""}
      ORDER BY idOperacion ASC
      LIMIT 1`,
-    [idUsuario],
+    [idUsuario, ...excluir],
   );
 };
 

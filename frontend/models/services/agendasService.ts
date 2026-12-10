@@ -129,3 +129,24 @@ export const eliminarAgenda = (idAgenda: number) =>
     undefined,
     "Error al eliminar la agenda.",
   );
+
+/** Crea un recordatorio dentro de una agenda del servidor. */
+export const crearRecordatorio = (
+  idAgenda: number,
+  datos: {
+    nombre: string;
+    color: string;
+    repeticion: string;
+    fechaBase: string;
+    horaVencimiento: string;
+    prioridad: string;
+    estado: string;
+    nota: string | null;
+  },
+): Promise<{ mensaje: string; recordatorio: { idRecordatorio: number } }> =>
+  solicitarAgendas(
+    `/${idAgenda}/recordatorios`,
+    "POST",
+    datos,
+    "Error al crear el recordatorio.",
+  );

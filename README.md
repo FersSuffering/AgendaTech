@@ -92,6 +92,9 @@ Todas las rutas cuelgan de `/api`. Todas las demás requieren la cabecera `Autho
 | `PUT /agendas/:idAgenda` | Cambia el nombre |
 | `PUT /agendas/:idAgenda/seleccionar` | La marca como agenda activa |
 | `DELETE /agendas/:idAgenda` | La elimina (no se puede borrar la única); si era la activa, activa otra |
+| `POST /agendas/:idAgenda/recordatorios` | Crea un recordatorio (nombre, color `#RRGGBB`, fecha base y, opcionales, hora, repetición, prioridad, estado y nota) |
+| `PUT /recordatorios/:idRecordatorio` | Cambia todos sus datos, incluido el estado (`Pendiente`, `Hecho` o `Archivado`) |
+| `DELETE /recordatorios/:idRecordatorio` | Lo elimina |
 | `POST /agendas/:idAgenda/semestres` | Crea un semestre inactivo (nombre de hasta 20 caracteres; fechas opcionales, las dos o ninguna) |
 | `PUT /semestres/:idSemestre` | Cambia nombre y fechas (fin posterior al inicio) |
 | `PUT /semestres/:idSemestre/seleccionar` | Lo marca como el semestre activo de su agenda |

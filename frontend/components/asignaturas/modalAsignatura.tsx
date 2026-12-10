@@ -2,7 +2,6 @@ import Campo from "@/components/campo";
 import ModalFormulario from "@/components/modalFormulario";
 import SelectorColor from "@/components/selectorColor";
 import {
-  coloresAsignatura,
   maxAula,
   maxNombreAsignatura,
   maxNotas,
@@ -65,7 +64,6 @@ export default function ModalAsignatura({
       <SelectorColor
         label="Color"
         valor={formulario.color}
-        colores={coloresAsignatura}
         onCambiar={(color) => onCambiarCampo("color", color)}
       />
 
