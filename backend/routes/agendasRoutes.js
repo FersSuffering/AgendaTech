@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const agendasController = require("../controllers/agendasController");
+const semestresController = require("../controllers/semestresController");
 const verificarToken = require("../middleware/authMiddleware");
 
 router.use(verificarToken);
@@ -15,6 +16,9 @@ router.post("/", agendasController.crearAgenda);
 // Agenda con toda su jerarquía (semestres, asignaturas, clases, tareas,
 // exámenes y recordatorios) en una sola respuesta
 router.get("/:idAgenda/completa", agendasController.obtenerAgendaCompleta);
+
+// Crear semestre en una agenda
+router.post("/:idAgenda/semestres", semestresController.crearSemestre);
 
 // Controlador de selección
 router.put("/:idAgenda/seleccionar", agendasController.seleccionarAgenda);

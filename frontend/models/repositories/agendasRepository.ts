@@ -24,6 +24,7 @@ import {
   contarOperacionesPendientesEn,
   encolarOperacion,
   eliminarOperacionesDeEntidad,
+  eliminarOperacionesDeHijosDeAgenda,
 } from "@/models/repositories/colaSincronizacionRepository";
 import { normalizarNombre } from "@/utils/texto";
 
@@ -153,6 +154,28 @@ export const obtenerAgendaPorId = async (
   const fila = await baseDatos.getFirstAsync<FilaAgenda>(
     "SELECT * FROM agenda WHERE idAgenda = ?",
     [idAgenda],
+  );
+
+  return fila ? aAgenda(fila) : null;
+};
+
+/**
+ * Obtiene la agenda activa del usuario guardada en el dispositivo.
+ *
+ * @param idUsuario - Dueño de las agendas.
+ * @returns La agenda activa o `null` si no hay ninguna.
+ */
+export const obtenerAgendaActivaLocal = async (
+  idUsuario: number,
+): Promise<Agenda | null> => {
+  const baseDatos = await obtenerBaseDatos();
+
+  const fila = await baseDatos.getFirstAsync<FilaAgenda>(
+    `SELECT * FROM agenda
+     WHERE idUsuario = ? AND eliminada = 0 AND estatus = 1
+     ORDER BY idAgenda DESC
+     LIMIT 1`,
+    [idUsuario],
   );
 
   return fila ? aAgenda(fila) : null;
@@ -337,6 +360,9 @@ export const eliminarAgendaLocal = (
         throw new Error("No puedes eliminar tu única agenda.");
       }
 
+      // Lo que cuelga de la agenda se borra en cascada en el servidor.
+      await eliminarOperacionesDeHijosDeAgenda(baseDatos, idAgenda);
+
       if (agenda.idServidor === null) {
         await eliminarOperacionesDeEntidad(baseDatos, "agenda", idAgenda);
         await baseDatos.runAsync("DELETE FROM agenda WHERE idAgenda = ?", [
@@ -489,6 +515,7 @@ export const descartarAgendaNoSincronizada = (
     const baseDatos = await obtenerBaseDatos();
 
     await baseDatos.withTransactionAsync(async () => {
+      await eliminarOperacionesDeHijosDeAgenda(baseDatos, idAgenda);
       await eliminarOperacionesDeEntidad(baseDatos, "agenda", idAgenda);
       await baseDatos.runAsync("DELETE FROM agenda WHERE idAgenda = ?", [
         idAgenda,

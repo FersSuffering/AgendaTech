@@ -41,6 +41,12 @@ app.use("/api/auth", require("./routes/authRoutes"));
 // Rutas de agendas (CRUD)
 app.use("/api/agendas", require("./routes/agendasRoutes"));
 
+// Rutas de semestres (y de sus asignaturas)
+app.use("/api/semestres", require("./routes/semestresRoutes"));
+
+// Rutas de asignaturas
+app.use("/api/asignaturas", require("./routes/asignaturasRoutes"));
+
 // Ruta inexistente
 app.use((req, res) => {
     res.status(404).json({

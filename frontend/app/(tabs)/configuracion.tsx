@@ -5,7 +5,11 @@
 import { Avatar, Menu, MenuItem, Text } from "@ui-kitten/components";
 import { SafeAreaView, StyleSheet, View } from "react-native";
 import BotonPrimario from "@/components/botonPrimario";
-import { AgendasIcon } from "@/components/icons";
+import {
+  AgendasIcon,
+  AsignaturasIcon,
+  SemestresIcon,
+} from "@/components/icons";
 import Tarjeta from "@/components/tarjeta";
 import { Color } from "@/constants/theme";
 import { useConfiguracionViewModel } from "@/viewModels/tabs/useConfiguracionViewModel";
@@ -18,6 +22,8 @@ export default function ConfiguracionView() {
     indiceSeleccionado,
     setIndiceSeleccionado,
     irAAgendas,
+    irASemestres,
+    irAAsignaturas,
     manejarCierreSesion,
   } = useConfiguracionViewModel();
 
@@ -72,16 +78,29 @@ export default function ConfiguracionView() {
               style={styles.opcionMenu}
             />
 
-            {/* ITEM */}
+            {/* OPCIÓN SEMESTRES */}
             <MenuItem
-              title={() => <Text category="h6">Otra opción</Text>}
+              title={() => <Text category="h6">Semestres</Text>}
               accessoryLeft={(props) => (
-                <AgendasIcon
+                <SemestresIcon
                   {...props}
                   selected={indiceSeleccionado?.row === 1}
                 />
               )}
-              onPress={irAAgendas}
+              onPress={irASemestres}
+              style={styles.opcionMenu}
+            />
+
+            {/* OPCIÓN ASIGNATURAS */}
+            <MenuItem
+              title={() => <Text category="h6">Asignaturas</Text>}
+              accessoryLeft={(props) => (
+                <AsignaturasIcon
+                  {...props}
+                  selected={indiceSeleccionado?.row === 2}
+                />
+              )}
+              onPress={irAAsignaturas}
               style={styles.opcionMenu}
             />
           </Menu>

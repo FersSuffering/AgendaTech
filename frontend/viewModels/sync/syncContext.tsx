@@ -29,6 +29,7 @@ import {
   type OperacionRechazada,
 } from "@/models/services/sincronizacionService";
 import { useAuth } from "@/viewModels/auth/authContext";
+import { irSinHistorial } from "@/viewModels/auth/navegacionSesion";
 
 /** Cada cuánto se reintenta (ms) mientras haya algo sin sincronizar. */
 const intervaloReintentoMs = 30000;
@@ -112,7 +113,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           text: "Iniciar sesión",
           onPress: async () => {
             await cerrarSesionRef.current();
-            router.replace("/login");
+            irSinHistorial(router, "/login");
           },
         },
       ],

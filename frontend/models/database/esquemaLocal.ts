@@ -70,7 +70,7 @@ const patronFecha = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]";
 const patronHora = "[0-2][0-9]:[0-5][0-9]:[0-5][0-9]";
 const valoresRepeticion = "'Nula', 'Diaria', 'Semanal', 'Mensual', 'Semestral', 'Anual'";
 const valoresPrioridad = "'Alta', 'Media', 'Baja', 'Nula'";
-const valoresEstado = "'En Progreso', 'Completado', 'Archivado'";
+const valoresEstado = "'Pendiente', 'Hecho', 'Archivado'";
 
 /**
  * Sentencias de cada versión del esquema. La clave es la versión a la que se
@@ -206,7 +206,7 @@ export const migraciones: Record<number, string> = {
         CHECK (horaVencimiento GLOB '${patronHora}'),
       prioridad TEXT NOT NULL DEFAULT 'Nula'
         CHECK (prioridad IN (${valoresPrioridad})),
-      estado TEXT NOT NULL DEFAULT 'En Progreso'
+      estado TEXT NOT NULL DEFAULT 'Pendiente'
         CHECK (estado IN (${valoresEstado})),
       nota TEXT,
       eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
@@ -229,7 +229,7 @@ export const migraciones: Record<number, string> = {
         CHECK (horaVencimiento GLOB '${patronHora}'),
       prioridad TEXT NOT NULL DEFAULT 'Nula'
         CHECK (prioridad IN (${valoresPrioridad})),
-      estado TEXT NOT NULL DEFAULT 'En Progreso'
+      estado TEXT NOT NULL DEFAULT 'Pendiente'
         CHECK (estado IN (${valoresEstado})),
       nota TEXT,
       eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))
@@ -253,7 +253,7 @@ export const migraciones: Record<number, string> = {
         CHECK (horaVencimiento GLOB '${patronHora}'),
       prioridad TEXT NOT NULL DEFAULT 'Nula'
         CHECK (prioridad IN (${valoresPrioridad})),
-      estado TEXT NOT NULL DEFAULT 'En Progreso'
+      estado TEXT NOT NULL DEFAULT 'Pendiente'
         CHECK (estado IN (${valoresEstado})),
       nota TEXT,
       eliminada INTEGER NOT NULL DEFAULT 0 CHECK (eliminada IN (0, 1))

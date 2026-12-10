@@ -5,7 +5,8 @@
 -- muestra los textos con acento mediante un mapeo.
 --
 -- Jerarquia (todo se borra en cascada hacia abajo):
---   usuario -> agenda -> semestre -> asignatura -> clase / tarea / examen -> recordatorio
+--   usuario -> agenda -> semestre -> asignatura -> clase / tarea / examen
+--                     -> recordatorio
 --
 -- Horario y calendario NO tienen tabla propia:
 --   * Horario de un semestre = las clases de sus asignaturas.

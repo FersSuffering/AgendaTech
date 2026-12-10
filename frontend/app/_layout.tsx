@@ -12,6 +12,10 @@ import { LightTheme } from "@/constants/theme";
 import { AuthProvider } from "@/viewModels/auth/authContext";
 import { SyncProvider } from "@/viewModels/sync/syncContext";
 
+export const unstable_settings = {
+  anchor: "(tabs)",
+};
+
 export default function RootLayout() {
   return (
     <>
@@ -20,7 +24,10 @@ export default function RootLayout() {
       <ApplicationProvider mapping={customMapping} theme={LightTheme}>
         <AuthProvider>
           <SyncProvider>
-            <Stack screenOptions={{ headerShown: false }} />
+            <Stack screenOptions={{ headerShown: false }}>
+              {/* Sin gesto de regresar: del inicio no se vuelve al login. */}
+              <Stack.Screen name="(tabs)" options={{ gestureEnabled: false }} />
+            </Stack>
           </SyncProvider>
         </AuthProvider>
       </ApplicationProvider>

@@ -46,7 +46,6 @@ Module._load = function (request, ...resto) {
 // ---------- Servidor simulado (reglas del backend real) ----------
 const norm = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase(); // MySQL: sin acentos ni mayúsculas
 const { URL_BASE_API } = require(path.join(BUILD, "constants/api.js"));
-const BASE_AGENDAS = `${URL_BASE_API}/api/agendas`;
 
 const servidor = {
   agendas: [], siguienteId: 1,
@@ -72,13 +71,13 @@ const servidor = {
     const x = { idClase: this.sigIdJerarquia++, idAsignatura, dias: "Lunes,Miercoles", horaInicio: "07:00:00", horaFin: "08:00:00", repeticion: "Semanal", fechaBase: "2026-01-05", aula: null, nota: null, ...extra }; this.clases.push(x); return x;
   },
   sembrarTarea(idAsignatura, nombre, extra = {}) {
-    const x = { idTarea: this.sigIdJerarquia++, idAsignatura, nombre, fechaVencimiento: "2026-02-01", horaVencimiento: "23:59:00", prioridad: "Nula", estado: "En Progreso", nota: null, ...extra }; this.tareas.push(x); return x;
+    const x = { idTarea: this.sigIdJerarquia++, idAsignatura, nombre, fechaVencimiento: "2026-02-01", horaVencimiento: "23:59:00", prioridad: "Nula", estado: "Pendiente", nota: null, ...extra }; this.tareas.push(x); return x;
   },
   sembrarExamen(idAsignatura, nombre, extra = {}) {
-    const x = { idExamen: this.sigIdJerarquia++, idAsignatura, nombre, tipo: "Escrito", fechaVencimiento: "2026-03-01", horaVencimiento: "10:00:00", prioridad: "Alta", estado: "En Progreso", nota: null, ...extra }; this.examenes.push(x); return x;
+    const x = { idExamen: this.sigIdJerarquia++, idAsignatura, nombre, tipo: "Escrito", fechaVencimiento: "2026-03-01", horaVencimiento: "10:00:00", prioridad: "Alta", estado: "Pendiente", nota: null, ...extra }; this.examenes.push(x); return x;
   },
   sembrarRecordatorio(idAgenda, nombre, extra = {}) {
-    const x = { idRecordatorio: this.sigIdJerarquia++, idAgenda, nombre, color: "#4B75FF", repeticion: "Nula", fechaBase: "2026-02-10", horaVencimiento: "09:00:00", prioridad: "Nula", estado: "En Progreso", nota: null, ...extra }; this.recordatorios.push(x); return x;
+    const x = { idRecordatorio: this.sigIdJerarquia++, idAgenda, nombre, color: "#4B75FF", repeticion: "Nula", fechaBase: "2026-02-10", horaVencimiento: "09:00:00", prioridad: "Nula", estado: "Pendiente", nota: null, ...extra }; this.recordatorios.push(x); return x;
   },
   completa(idAgenda) {
     const sem = this.semestres.filter((x) => x.idAgenda === idAgenda); const ids = new Set(sem.map((x) => x.idSemestre));
@@ -100,13 +99,121 @@ const servidor = {
     this.recordatorios = this.recordatorios.filter((x) => x.idAgenda !== idAgenda);
   },
 };
+// ---- Reglas del backend para semestres y asignaturas ----
+servidor.borrarSemestre = function (idSemestre) {
+  const ia = new Set(this.asignaturas.filter((x) => x.idSemestre === idSemestre).map((x) => x.idAsignatura));
+  this.semestres = this.semestres.filter((x) => x.idSemestre !== idSemestre);
+  this.borrarAsignaturas(ia);
+};
+servidor.borrarAsignaturas = function (ia) {
+  this.asignaturas = this.asignaturas.filter((x) => !ia.has(x.idAsignatura));
+  for (const k of ["clases", "tareas", "examenes"]) this[k] = this[k].filter((x) => !ia.has(x.idAsignatura));
+};
+const semestreDelUsuario = (id, idUsuario) => {
+  const sm = servidor.semestres.find((x) => x.idSemestre === id);
+  return sm && servidor.agendas.some((a) => a.idAgenda === sm.idAgenda && a.idUsuario === idUsuario) ? sm : null;
+};
+const asignaturaDelUsuario = (id, idUsuario) => {
+  const x = servidor.asignaturas.find((y) => y.idAsignatura === id);
+  return x && semestreDelUsuario(x.idSemestre, idUsuario) ? x : null;
+};
+const validarSemestreSim = (cuerpo) => {
+  const nombre = (cuerpo.nombre || "").trim();
+  if (!nombre) return "El nombre del semestre es obligatorio.";
+  if (nombre.length > 20) return "El nombre no puede superar los 20 caracteres.";
+  if (!(cuerpo.fechaFin > cuerpo.fechaInicio)) return "La fecha de fin debe ser posterior a la de inicio.";
+  return null;
+};
+const duplicaSemestre = (idAgenda, nombre, idExcluido = -1) =>
+  servidor.semestres.some((x) => x.idAgenda === idAgenda && x.idSemestre !== idExcluido && norm(x.nombre) === norm(nombre));
+const duplicaAsignatura = (idSemestre, nombre, idExcluida = -1) =>
+  servidor.asignaturas.some((x) => x.idSemestre === idSemestre && x.idAsignatura !== idExcluida && norm(x.nombre) === norm(nombre));
+const validarAsignaturaSim = (cuerpo) => {
+  if (!(cuerpo.nombre || "").trim()) return "El nombre de la asignatura es obligatorio.";
+  if (!/^#[0-9A-Fa-f]{6}$/.test(cuerpo.color || "")) return "El color debe tener formato #RRGGBB.";
+  return null;
+};
+
+function crearSemestreSimulado(idAgenda, cuerpo, idUsuario) {
+  const ag = servidor.agendas.find((a) => a.idAgenda === idAgenda && a.idUsuario === idUsuario);
+  if (!ag) return resp(404, { mensaje: "Agenda no encontrada." });
+  const error = validarSemestreSim(cuerpo);
+  if (error) return resp(400, { mensaje: error });
+  if (duplicaSemestre(idAgenda, cuerpo.nombre)) return resp(409, { mensaje: "Ya existe un semestre con ese nombre en esta agenda." });
+  const sm = { idSemestre: servidor.sigIdJerarquia++, idAgenda, nombre: cuerpo.nombre.trim(), estatus: 0, fechaInicio: cuerpo.fechaInicio, fechaFin: cuerpo.fechaFin };
+  servidor.semestres.push(sm);
+  return resp(201, { mensaje: "Semestre creado correctamente.", semestre: { ...sm } });
+}
+
+function responderJerarquia(metodo, ruta, cuerpo, idUsuario) {
+  let m = /^\/semestres\/(\d+)(\/seleccionar|\/asignaturas)?$/.exec(ruta);
+
+  if (m) {
+    const id = Number(m[1]);
+    const sm = semestreDelUsuario(id, idUsuario);
+    if (!sm) return resp(404, { mensaje: "Semestre no encontrado." });
+
+    if (metodo === "POST" && m[2] === "/asignaturas") {
+      const error = validarAsignaturaSim(cuerpo);
+      if (error) return resp(400, { mensaje: error });
+      if (duplicaAsignatura(id, cuerpo.nombre)) return resp(409, { mensaje: "Ya existe una asignatura con ese nombre en este semestre." });
+      const x = { idAsignatura: servidor.sigIdJerarquia++, idSemestre: id, nombre: cuerpo.nombre.trim(), color: cuerpo.color, profesor: cuerpo.profesor ?? null, aula: cuerpo.aula ?? null, notas: cuerpo.notas ?? null };
+      servidor.asignaturas.push(x);
+      return resp(201, { mensaje: "Asignatura creada correctamente.", asignatura: { ...x } });
+    }
+    if (metodo === "PUT" && m[2] === "/seleccionar") {
+      servidor.semestres.filter((x) => x.idAgenda === sm.idAgenda).forEach((x) => (x.estatus = 0));
+      sm.estatus = 1;
+      return resp(200, { mensaje: "Semestre seleccionado correctamente.", semestre: { ...sm } });
+    }
+    if (metodo === "PUT" && !m[2]) {
+      const error = validarSemestreSim(cuerpo);
+      if (error) return resp(400, { mensaje: error });
+      if (duplicaSemestre(sm.idAgenda, cuerpo.nombre, id)) return resp(409, { mensaje: "Ya existe un semestre con ese nombre en esta agenda." });
+      Object.assign(sm, { nombre: cuerpo.nombre.trim(), fechaInicio: cuerpo.fechaInicio, fechaFin: cuerpo.fechaFin });
+      return resp(200, { mensaje: "Semestre actualizado correctamente.", semestre: { ...sm } });
+    }
+    if (metodo === "DELETE" && !m[2]) {
+      const hermanos = servidor.semestres.filter((x) => x.idAgenda === sm.idAgenda);
+      if (hermanos.length <= 1) return resp(400, { mensaje: "No puedes eliminar tu único semestre." });
+      const eraActivo = Number(sm.estatus) === 1;
+      servidor.borrarSemestre(id);
+      if (eraActivo) servidor.semestres.filter((x) => x.idAgenda === sm.idAgenda).sort((a, b) => b.idSemestre - a.idSemestre)[0].estatus = 1;
+      return resp(200, { mensaje: "Semestre eliminado correctamente." });
+    }
+  }
+
+  m = /^\/asignaturas\/(\d+)$/.exec(ruta);
+  if (m) {
+    const id = Number(m[1]);
+    const x = asignaturaDelUsuario(id, idUsuario);
+    if (!x) return resp(404, { mensaje: "Asignatura no encontrada." });
+    if (metodo === "PUT") {
+      const error = validarAsignaturaSim(cuerpo);
+      if (error) return resp(400, { mensaje: error });
+      if (duplicaAsignatura(x.idSemestre, cuerpo.nombre, id)) return resp(409, { mensaje: "Ya existe una asignatura con ese nombre en este semestre." });
+      Object.assign(x, { nombre: cuerpo.nombre.trim(), color: cuerpo.color, profesor: cuerpo.profesor ?? null, aula: cuerpo.aula ?? null, notas: cuerpo.notas ?? null });
+      return resp(200, { mensaje: "Asignatura actualizada correctamente.", asignatura: { ...x } });
+    }
+    if (metodo === "DELETE") {
+      servidor.borrarAsignaturas(new Set([id]));
+      return resp(200, { mensaje: "Asignatura eliminada correctamente." });
+    }
+  }
+
+  return resp(404, { mensaje: "Ruta no encontrada." });
+}
+
 const resp = (estado, cuerpo) => ({ ok: estado >= 200 && estado < 300, status: estado, json: async () => cuerpo, text: async () => JSON.stringify(cuerpo) });
 const respHtml = (estado) => ({ ok: estado >= 200 && estado < 300, status: estado, text: async () => "<html><body>Error</body></html>" });
 
 global.fetch = async (url, opciones = {}) => {
   if (servidor.modo === "offline") throw new TypeError("Network request failed");
   const metodo = opciones.method || "GET";
-  const ruta = url.replace(BASE_AGENDAS, "");
+  const rutaApi = url.replace(`${URL_BASE_API}/api`, "");
+  const esAgendas = rutaApi === "/agendas" || rutaApi.startsWith("/agendas/");
+  // Las rutas de agendas se registran relativas a /api/agendas; las demás, completas.
+  const ruta = esAgendas ? rutaApi.slice("/agendas".length) : rutaApi;
   servidor.peticiones.push(`${metodo} ${ruta || "/"}`);
   if (servidor.modo === "500") return resp(500, { mensaje: "Error interno" });
   if (servidor.modo === "401") return resp(401, { mensaje: "Sesión inválida o expirada." });
@@ -118,8 +225,13 @@ global.fetch = async (url, opciones = {}) => {
   const cuerpo = opciones.body ? JSON.parse(opciones.body) : {};
   const propias = () => servidor.agendas.filter((a) => a.idUsuario === idUsuario);
   let r;
+  const mSemestreNuevo = esAgendas && metodo === "POST" ? /^\/(\d+)\/semestres$/.exec(ruta) : null;
 
-  if (metodo === "GET" && ruta === "") {
+  if (!esAgendas) {
+    r = responderJerarquia(metodo, ruta, cuerpo, idUsuario);
+  } else if (mSemestreNuevo) {
+    r = crearSemestreSimulado(Number(mSemestreNuevo[1]), cuerpo, idUsuario);
+  } else if (metodo === "GET" && ruta === "") {
     r = resp(200, { agendas: propias().sort((a, b) => b.idAgenda - a.idAgenda).map((a) => ({ ...a })) });
   } else if (metodo === "POST" && ruta === "") {
     const nombre = (cuerpo.nombre || "").trim();
@@ -155,6 +267,8 @@ global.fetch = async (url, opciones = {}) => {
 // ---------- Código bajo prueba ----------
 const repo = require(path.join(BUILD, "models/repositories/agendasRepository.js"));
 const cola = require(path.join(BUILD, "models/repositories/colaSincronizacionRepository.js"));
+const sem = require(path.join(BUILD, "models/repositories/semestresRepository.js"));
+const asig = require(path.join(BUILD, "models/repositories/asignaturasRepository.js"));
 const sesion = require(path.join(BUILD, "models/repositories/sesionRepository.js"));
 const { sincronizarDatos } = require(path.join(BUILD, "models/services/sincronizacionService.js"));
 const { obtenerBaseDatos } = require(path.join(BUILD, "models/database/baseDatos.js"));
@@ -627,6 +741,262 @@ prueba("authService: iniciar sesión guarda el token; registrar y recuperar usan
     const e2 = await auth.iniciarSesion("a@b.com", "x").catch((x) => x);
     assert.ok(esErrorApi(e2) && e2.estado === 502);
   } finally { global.fetch = original; }
+});
+
+
+// ======================= ETAPA E: semestres y asignaturas =======================
+const S2 = { nombre: "Semestre 2", fechaInicio: "2026-07-01", fechaFin: "2026-12-31" };
+const agendaActivaId = async () => (await repo.obtenerAgendaActivaLocal(U)).idAgenda;
+const nombresSem = async (idAgenda) => (await sem.listarSemestresLocales(idAgenda)).map((x) => x.nombre).sort();
+const activosSem = async (idAgenda) => (await sem.listarSemestresLocales(idAgenda)).filter((x) => x.estatus).map((x) => x.nombre);
+
+prueba("semestre sin conexión: crear, editar y seleccionar quedan en cola y al volver la red se envían y se enlazan", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  const idAgenda = await agendaActivaId();
+  servidor.modo = "offline";
+  const creado = await sem.crearSemestreLocal(U, idAgenda, S2);
+  assert.equal(creado.idServidor, null); assert.equal(creado.estatus, 0, "nace inactivo");
+  await sem.editarSemestreLocal(U, creado.idSemestre, { ...S2, fechaFin: "2027-01-15" });   // se fusiona con la creación
+  await sem.seleccionarSemestreLocal(U, creado.idSemestre);
+  assert.deepEqual(await activosSem(idAgenda), ["Semestre 2"]);
+  assert.equal(await cola.contarOperacionesPendientes(U), 2);                              // crear + seleccionar
+  assert.equal((await sync()).estado, "sinConexion");
+  servidor.modo = "ok";
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado"); assert.equal(r.pendientes, 0); assert.equal(r.rechazadas.length, 0);
+  const enServidor = servidor.semestres.find((x) => x.nombre === "Semestre 2");
+  assert.equal(enServidor.fechaFin, "2027-01-15"); assert.equal(enServidor.estatus, 1);
+  assert.equal(servidor.semestres.find((x) => x.nombre === "Semestre 1").estatus, 0);
+  const locales = await sem.listarSemestresLocales(idAgenda);
+  assert.equal(locales.length, 2, "sin duplicados tras la descarga");
+  assert.ok(locales.every((x) => x.idServidor !== null));
+  assert.equal(locales.find((x) => x.nombre === "Semestre 2").idSemestre, creado.idSemestre, "el id local se conserva");
+});
+
+prueba("asignatura creada en un semestre que también se creó sin conexión: se envían en orden con los ids traducidos", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  const idAgenda = await agendaActivaId();
+  servidor.modo = "offline";
+  const s2 = await sem.crearSemestreLocal(U, idAgenda, S2);
+  const a = await asig.crearAsignaturaLocal(U, s2.idSemestre, { nombre: "Cálculo", color: "#2f80ed", profesor: " Ana López ", aula: "", notas: "  " });
+  await asig.editarAsignaturaLocal(U, a.idAsignatura, { nombre: "Cálculo I", color: "#2F80ED", profesor: "Ana López", aula: "B-204" });
+  assert.equal(await cola.contarOperacionesPendientes(U), 2);
+  const [local] = await asig.listarAsignaturasLocales(s2.idSemestre);
+  assert.deepEqual([local.nombre, local.color, local.profesor, local.aula, local.notas], ["Cálculo I", "#2F80ED", "Ana López", "B-204", null]);
+  servidor.modo = "ok";
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado"); assert.equal(r.rechazadas.length, 0);
+  const sSrv = servidor.semestres.find((x) => x.nombre === "Semestre 2");
+  assert.equal(servidor.asignaturas.length, 1);
+  assert.equal(servidor.asignaturas[0].idSemestre, sSrv.idSemestre);
+  assert.equal(servidor.asignaturas[0].nombre, "Cálculo I"); assert.equal(servidor.asignaturas[0].aula, "B-204");
+  const [despues] = await asig.listarAsignaturasLocales(s2.idSemestre);
+  assert.equal(despues.idAsignatura, a.idAsignatura); assert.equal(despues.idServidor, servidor.asignaturas[0].idAsignatura);
+});
+
+prueba("editar una asignatura ya sincronizada varias veces sin conexión: gana lo último", async () => {
+  const ag = servidor.sembrar(U, "Mi Agenda", 1);
+  servidor.sembrarAsignatura(servidor.semestreDe(ag.idAgenda).idSemestre, "Física", { color: "#6035E8" });
+  await sync();
+  const idSem = (await sem.obtenerSemestreActivoLocal(await agendaActivaId())).idSemestre;
+  const [f] = await asig.listarAsignaturasLocales(idSem);
+  servidor.modo = "offline";
+  await asig.editarAsignaturaLocal(U, f.idAsignatura, { nombre: "Física 1", color: "#EB5757" });
+  await asig.editarAsignaturaLocal(U, f.idAsignatura, { nombre: "Física 2", color: "#27AE60", profesor: "Luis" });
+  assert.equal(await cola.contarOperacionesPendientes(U), 2);
+  servidor.modo = "ok";
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado"); assert.equal(r.rechazadas.length, 0);
+  assert.deepEqual([servidor.asignaturas[0].nombre, servidor.asignaturas[0].color, servidor.asignaturas[0].profesor], ["Física 2", "#27AE60", "Luis"]);
+});
+
+prueba("crear y eliminar sin conexión un semestre con asignaturas nunca sincronizado: no se envía nada", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  const idAgenda = await agendaActivaId();
+  servidor.modo = "offline";
+  const s2 = await sem.crearSemestreLocal(U, idAgenda, S2);
+  await asig.crearAsignaturaLocal(U, s2.idSemestre, { nombre: "Química", color: "#00A6A6" });
+  await sem.eliminarSemestreLocal(U, s2.idSemestre);
+  assert.equal(await cola.contarOperacionesPendientes(U), 0);
+  assert.deepEqual(await nombresSem(idAgenda), ["Semestre 1"]);
+  servidor.modo = "ok"; servidor.peticiones = [];
+  await sync();
+  assert.ok(servidor.peticiones.length > 0 && servidor.peticiones.every((p) => p.startsWith("GET")), "solo descarga");
+});
+
+prueba("eliminar el semestre activo ya sincronizado: otro pasa a activo, se descartan las operaciones de lo que contenía y el servidor borra en cascada", async () => {
+  const ag = servidor.sembrar(U, "Mi Agenda", 1);
+  const s1 = servidor.semestreDe(ag.idAgenda);
+  servidor.sembrarAsignatura(s1.idSemestre, "Historia");
+  servidor.semestres.push({ idSemestre: servidor.sigIdJerarquia++, idAgenda: ag.idAgenda, nombre: "Semestre 2", estatus: 0, fechaInicio: "2026-07-01", fechaFin: "2026-12-31" });
+  await sync();
+  const idAgenda = await agendaActivaId();
+  const activo = await sem.obtenerSemestreActivoLocal(idAgenda);
+  assert.equal(activo.nombre, "Semestre 1");
+  servidor.modo = "offline";
+  await asig.crearAsignaturaLocal(U, activo.idSemestre, { nombre: "Arte", color: "#E83E8C" });   // se descartará con el semestre
+  const [historia] = await asig.listarAsignaturasLocales(activo.idSemestre);
+  assert.ok(historia);
+  await sem.eliminarSemestreLocal(U, activo.idSemestre);
+  assert.deepEqual(await nombresSem(idAgenda), ["Semestre 2"]); assert.deepEqual(await activosSem(idAgenda), ["Semestre 2"]);
+  assert.equal(await cola.contarOperacionesPendientes(U), 2, "eliminar + seleccionar; la creación de 'Arte' se descartó");
+  servidor.modo = "ok";
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado"); assert.equal(r.rechazadas.length, 0);
+  assert.deepEqual(servidor.semestres.map((x) => [x.nombre, x.estatus]), [["Semestre 2", 1]]);
+  assert.equal(servidor.asignaturas.length, 0, "cascada en el servidor");
+  assert.deepEqual(await nombresSem(idAgenda), ["Semestre 2"]);
+  const db = await obtenerBaseDatos();
+  assert.equal((await db.getFirstAsync("SELECT COUNT(*) AS n FROM asignatura")).n, 0, "cascada local");
+});
+
+prueba("reglas locales de semestre: único semestre, nombres sin acentos/mayúsculas, fechas y longitud", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  const idAgenda = await agendaActivaId();
+  const [unico] = await sem.listarSemestresLocales(idAgenda);
+  await assert.rejects(sem.eliminarSemestreLocal(U, unico.idSemestre), /único semestre/);
+  await assert.rejects(sem.crearSemestreLocal(U, idAgenda, { ...S2, nombre: "SEMESTRE 1" }), /Ya existe un semestre/);
+  const s2 = await sem.crearSemestreLocal(U, idAgenda, S2);
+  await assert.rejects(sem.editarSemestreLocal(U, s2.idSemestre, { ...S2, nombre: "semestre 1" }), /Ya existe/);
+  await sem.editarSemestreLocal(U, s2.idSemestre, S2);                                      // su propio nombre: permitido
+  await assert.rejects(sem.crearSemestreLocal(U, idAgenda, { ...S2, nombre: "S3", fechaFin: "2026-07-01" }), /posterior/);
+  await assert.rejects(sem.crearSemestreLocal(U, idAgenda, { ...S2, nombre: "S3", fechaInicio: "2026-02-30" }), /no son válidas/);
+  await assert.rejects(sem.crearSemestreLocal(U, idAgenda, { ...S2, nombre: "N".repeat(21) }), /20 caracteres/);
+  await assert.rejects(sem.crearSemestreLocal(U, idAgenda, { ...S2, nombre: "   " }), /obligatorio/);
+});
+
+prueba("reglas locales de asignatura: nombres únicos por semestre (sin acentos), color y longitudes", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  const idAgenda = await agendaActivaId();
+  const s1 = await sem.obtenerSemestreActivoLocal(idAgenda);
+  const s2 = await sem.crearSemestreLocal(U, idAgenda, S2);
+  const a = await asig.crearAsignaturaLocal(U, s1.idSemestre, { nombre: "Matemáticas", color: "#6035E8" });
+  await assert.rejects(asig.crearAsignaturaLocal(U, s1.idSemestre, { nombre: "matematicas", color: "#6035E8" }), /Ya existe una asignatura/);
+  await asig.crearAsignaturaLocal(U, s2.idSemestre, { nombre: "Matematicas", color: "#6035E8" });   // otro semestre: permitido
+  await assert.rejects(asig.crearAsignaturaLocal(U, s1.idSemestre, { nombre: "X", color: "rojo" }), /color/);
+  await assert.rejects(asig.crearAsignaturaLocal(U, s1.idSemestre, { nombre: "Y".repeat(101), color: "#6035E8" }), /100 caracteres/);
+  await assert.rejects(asig.crearAsignaturaLocal(U, s1.idSemestre, { nombre: "Z", color: "#6035E8", aula: "a".repeat(51) }), /aula/);
+  await assert.rejects(asig.crearAsignaturaLocal(U, 9999, { nombre: "Z", color: "#6035E8" }), /Semestre no encontrado/);
+  await assert.rejects(asig.editarAsignaturaLocal(2, a.idAsignatura, { nombre: "Q", color: "#6035E8" }), /no encontrada/, "otro usuario no puede editarla");
+});
+
+prueba("asignatura duplicada en el servidor (otro dispositivo la creó con el mismo nombre): se cura sin avisar y sin duplicar", async () => {
+  const ag = servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  const idAgenda = await agendaActivaId();
+  const s1 = await sem.obtenerSemestreActivoLocal(idAgenda);
+  servidor.modo = "offline";
+  await asig.crearAsignaturaLocal(U, s1.idSemestre, { nombre: "Fisica", color: "#2F80ED" });
+  servidor.sembrarAsignatura(servidor.semestreDe(ag.idAgenda).idSemestre, "Física");            // otro dispositivo
+  servidor.modo = "ok";
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado"); assert.equal(r.rechazadas.length, 0, "no debe alertar");
+  assert.deepEqual((await asig.listarAsignaturasLocales(s1.idSemestre)).map((x) => x.nombre), ["Física"]);
+});
+
+prueba("respuesta perdida al crear un semestre: el reintento (409) se cura solo, sin avisar ni duplicar", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  const idAgenda = await agendaActivaId();
+  await sem.crearSemestreLocal(U, idAgenda, S2);
+  servidor.perderRespuestaUnaVez = true;
+  let r = await sync();
+  assert.equal(r.estado, "sinConexion"); assert.equal(r.pendientes, 1);
+  r = await sync();
+  assert.equal(r.estado, "sincronizado"); assert.equal(r.rechazadas.length, 0);
+  assert.deepEqual(await nombresSem(idAgenda), ["Semestre 1", "Semestre 2"]);
+  assert.equal(servidor.semestres.length, 2);
+});
+
+prueba("el servidor rechaza una asignatura (400): se descarta con lo que dependía de ella y se informa", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  const idAgenda = await agendaActivaId();
+  const s1 = await sem.obtenerSemestreActivoLocal(idAgenda);
+  servidor.modo = "offline";
+  await asig.crearAsignaturaLocal(U, s1.idSemestre, { nombre: "Rara", color: "#6035E8" });
+  const db = await obtenerBaseDatos();
+  await db.runAsync("UPDATE asignatura SET color = 'invalido'");                                  // fuerza el 400 del servidor
+  servidor.modo = "ok";
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado"); assert.equal(r.pendientes, 0);
+  assert.equal(r.rechazadas.length, 1); assert.equal(r.rechazadas[0].entidad, "asignatura"); assert.equal(r.rechazadas[0].nombre, "Rara");
+  assert.deepEqual(await asig.listarAsignaturasLocales(s1.idSemestre), []);
+});
+
+prueba("eliminación de semestre o asignatura que ya no existe en el servidor (404): se cumple sin avisar", async () => {
+  const ag = servidor.sembrar(U, "Mi Agenda", 1);
+  const s1 = servidor.semestreDe(ag.idAgenda);
+  const s2 = { idSemestre: servidor.sigIdJerarquia++, idAgenda: ag.idAgenda, nombre: "Semestre 2", estatus: 0, fechaInicio: "2026-07-01", fechaFin: "2026-12-31" };
+  servidor.semestres.push(s2);
+  const x = servidor.sembrarAsignatura(s1.idSemestre, "Música");
+  await sync();
+  const idAgenda = await agendaActivaId();
+  const locS2 = (await sem.listarSemestresLocales(idAgenda)).find((y) => y.nombre === "Semestre 2");
+  const [locA] = await asig.listarAsignaturasLocales((await sem.obtenerSemestreActivoLocal(idAgenda)).idSemestre);
+  await sem.eliminarSemestreLocal(U, locS2.idSemestre);
+  await asig.eliminarAsignaturaLocal(U, locA.idAsignatura);
+  servidor.semestres = servidor.semestres.filter((y) => y !== s2);                                // otro dispositivo ya los borró
+  servidor.borrarAsignaturas(new Set([x.idAsignatura]));
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado"); assert.equal(r.rechazadas.length, 0);
+  assert.deepEqual(await nombresSem(idAgenda), ["Semestre 1"]);
+  assert.deepEqual(await asig.listarAsignaturasLocales((await sem.obtenerSemestreActivoLocal(idAgenda)).idSemestre), []);
+});
+
+prueba("garantizarUnSemestreActivo: corrige 0 o varios activos y lo sincroniza", async () => {
+  const ag = servidor.sembrar(U, "Mi Agenda", 1);
+  servidor.semestres.push({ idSemestre: servidor.sigIdJerarquia++, idAgenda: ag.idAgenda, nombre: "Semestre 2", estatus: 0, fechaInicio: "2026-07-01", fechaFin: "2026-12-31" });
+  servidor.semestres.forEach((x) => (x.estatus = 0));
+  await sync();
+  const idAgenda = await agendaActivaId();
+  assert.equal(await sem.garantizarUnSemestreActivo(U, idAgenda), true);
+  assert.equal((await activosSem(idAgenda)).length, 1);
+  assert.equal(await sem.garantizarUnSemestreActivo(U, idAgenda), false);
+  await sync();
+  assert.equal(servidor.semestres.filter((x) => x.estatus).length, 1);
+});
+
+prueba("eliminar una agenda descarta las operaciones pendientes de sus semestres y asignaturas", async () => {
+  servidor.sembrar(U, "A", 1); servidor.sembrar(U, "B", 0); await sync();
+  const B = (await repo.listarAgendasLocales(U)).find((x) => x.nombre === "B");
+  servidor.modo = "offline";
+  const sB = await sem.crearSemestreLocal(U, B.idAgenda, S2);
+  await asig.crearAsignaturaLocal(U, sB.idSemestre, { nombre: "Dibujo", color: "#8E8E93" });
+  assert.equal(await cola.contarOperacionesPendientes(U), 2);
+  await repo.eliminarAgendaLocal(U, B.idAgenda);
+  assert.equal(await cola.contarOperacionesPendientes(U), 1, "solo queda eliminar la agenda");
+  servidor.modo = "ok";
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado"); assert.equal(r.rechazadas.length, 0);
+  assert.deepEqual(nombresServidor(), ["A"]);
+});
+
+prueba("agendas: crear una agenda con semestres y asignaturas sin conexión y sincronizar todo en orden", async () => {
+  servidor.sembrar(U, "Mi Agenda", 1); await sync();
+  servidor.modo = "offline";
+  const nueva = await repo.crearAgendaLocal(U, "Escuela");
+  const s1 = (await sem.listarSemestresLocales(nueva.idAgenda))[0];
+  assert.equal(s1.nombre, "Semestre 1");
+  const s2 = await sem.crearSemestreLocal(U, nueva.idAgenda, S2);
+  await asig.crearAsignaturaLocal(U, s1.idSemestre, { nombre: "Biología", color: "#27AE60" });
+  await asig.crearAsignaturaLocal(U, s2.idSemestre, { nombre: "Ética", color: "#F2994A" });
+  servidor.modo = "ok";
+  const r = await sync();
+  assert.equal(r.estado, "sincronizado"); assert.equal(r.pendientes, 0); assert.equal(r.rechazadas.length, 0);
+  const aSrv = servidor.agendas.find((x) => x.nombre === "Escuela");
+  const semSrv = servidor.semestres.filter((x) => x.idAgenda === aSrv.idAgenda);
+  assert.deepEqual(semSrv.map((x) => x.nombre).sort(), ["Semestre 1", "Semestre 2"], "Semestre 1 no se duplica");
+  assert.deepEqual(servidor.asignaturas.map((x) => x.nombre).sort(), ["Biología", "Ética"]);
+  assert.equal(servidor.asignaturas.find((x) => x.nombre === "Ética").idSemestre, semSrv.find((x) => x.nombre === "Semestre 2").idSemestre);
+});
+
+prueba("validaciones puras: fechas y utilidades", async () => {
+  const f = require(path.join(BUILD, "utils/fechas.js"));
+  assert.equal(f.esFechaValida("2028-02-29"), true); assert.equal(f.esFechaValida("2027-02-29"), false);
+  assert.equal(f.esFechaValida("2026-13-01"), false); assert.equal(f.esFechaValida("26-1-1"), false);
+  assert.equal(f.fechaATexto(new Date(2026, 0, 5)), "2026-01-05");
+  assert.equal(f.fechaATexto(f.textoAFecha("2026-12-31")), "2026-12-31"); assert.equal(f.textoAFecha("2026-02-30"), null);
+  assert.equal(f.fechaATexto(f.sumarMeses(new Date(2026, 7, 31), 6)), "2027-02-28", "no desborda a marzo");
+  assert.equal(f.fechaATexto(f.sumarMeses(new Date(2026, 11, 9), 6)), "2027-06-09");
+  assert.equal(f.formatearFecha("2026-12-09"), "09/12/2026"); assert.equal(f.formatearFecha("basura"), "basura");
 });
 
 (async () => {

@@ -7,7 +7,7 @@
  *     alinea con la base local y después descarga, en una sola petición, toda
  *     la jerarquía de la agenda ACTIVA (el servidor es la fuente de verdad).
  *
- * Cada entidad (agenda, semestre...) tiene su propio manejador que sabe cómo
+ * Cada entidad (agenda, semestre, asignatura...) tiene su propio manejador que sabe cómo
  * enviar sus operaciones y cómo deshacer una que el servidor rechazó. El motor
  * solo decide qué hacer según el tipo de error:
  * - Sin conexión / tiempo agotado: se detiene y deja todo en la cola.
@@ -34,7 +34,22 @@ import {
   type Entidad,
   type OperacionPendiente,
 } from "@/models/repositories/colaSincronizacionRepository";
+import {
+  asignarIdServidorAsignatura,
+  descartarAsignaturaNoSincronizada,
+  eliminarAsignaturaDefinitivamente,
+  obtenerAsignaturaPorId,
+  restaurarAsignaturaEliminada,
+} from "@/models/repositories/asignaturasRepository";
+import {
+  asignarIdServidorSemestre,
+  descartarSemestreNoSincronizado,
+  eliminarSemestreDefinitivamente,
+  obtenerSemestrePorId,
+  restaurarSemestreEliminado,
+} from "@/models/repositories/semestresRepository";
 import { reconciliarJerarquia } from "@/models/repositories/jerarquiaRepository";
+import type { AgendaCompleta } from "@/models/jerarquia";
 import { normalizarNombre } from "@/utils/texto";
 import {
   crearAgenda,
@@ -44,7 +59,18 @@ import {
   obtenerAgendaCompleta,
   seleccionarAgenda,
 } from "./agendasService";
-import { esErrorApi, esErrorDeRed, type ErrorApi } from "./errorApi";
+import {
+  crearAsignatura,
+  editarAsignatura,
+  eliminarAsignatura,
+} from "./asignaturasService";
+import { esErrorApi, esErrorDeRed, ErrorApi } from "./errorApi";
+import {
+  crearSemestre,
+  editarSemestre,
+  eliminarSemestre,
+  seleccionarSemestre,
+} from "./semestresService";
 
 /** Resultado de un ciclo de sincronización. */
 export type EstadoSincronizacion =
@@ -173,9 +199,229 @@ const manejadorAgenda: ManejadorEntidad = {
     operacion.accion === "eliminar" && error.estado === 404,
 };
 
+/** Manejador de los semestres. Lee el estado local al enviar (gana lo último editado). */
+const manejadorSemestre: ManejadorEntidad = {
+  enviar: async (operacion) => {
+    const semestre = await obtenerSemestrePorId(operacion.idLocal);
+
+    if (!semestre) return;
+
+    const datos = {
+      nombre: operacion.nombre ?? semestre.nombre,
+      fechaInicio: semestre.fechaInicio,
+      fechaFin: semestre.fechaFin,
+    };
+
+    switch (operacion.accion) {
+      case "crear": {
+        // Ya tiene id del servidor: la creación se envió antes de cerrar la app.
+        if (semestre.idServidor != null) return;
+
+        const agenda = await obtenerAgendaPorId(semestre.idAgenda);
+
+        if (!agenda) return;
+
+        // La creación de la agenda va antes en la cola; si falta su id es un
+        // estado inconsistente: se rechaza para no bloquear la cola.
+        if (agenda.idServidor == null) {
+          throw new ErrorApi("La agenda del semestre aún no se sincroniza.", 400);
+        }
+
+        const respuesta = await crearSemestre(agenda.idServidor, datos);
+        const idServidor = respuesta?.semestre?.idSemestre;
+
+        if (typeof idServidor !== "number") {
+          throw new TypeError(
+            "Respuesta inválida del servidor al crear el semestre.",
+          );
+        }
+
+        await asignarIdServidorSemestre(semestre.idSemestre, idServidor);
+        return;
+      }
+
+      case "editar":
+        if (semestre.idServidor == null) return;
+        await editarSemestre(semestre.idServidor, datos);
+        return;
+
+      case "seleccionar":
+        if (semestre.idServidor == null) return;
+        await seleccionarSemestre(semestre.idServidor);
+        return;
+
+      case "eliminar":
+        if (semestre.idServidor == null) return;
+        await eliminarSemestre(semestre.idServidor);
+        await eliminarSemestreDefinitivamente(semestre.idSemestre);
+        return;
+    }
+  },
+
+  deshacerRechazo: async (operacion, error) => {
+    switch (operacion.accion) {
+      case "crear":
+        // El semestre no existe en el servidor: se quita con lo que dependía de él.
+        await descartarSemestreNoSincronizado(operacion.idLocal);
+        break;
+
+      case "eliminar":
+        if (error.estado === 404) {
+          // Ya no existe en el servidor: la eliminación queda cumplida.
+          await eliminarSemestreDefinitivamente(operacion.idLocal);
+        } else {
+          await restaurarSemestreEliminado(operacion.idLocal);
+        }
+        break;
+
+      default:
+        // Editar / seleccionar: la descarga posterior del servidor corrige el estado.
+        break;
+    }
+  },
+
+  // Una eliminación que dio 404 se cumplió: no hay nada que informar.
+  rechazoCumplido: (operacion, error) =>
+    operacion.accion === "eliminar" && error.estado === 404,
+};
+
+/** Manejador de las asignaturas. Lee el estado local al enviar. */
+const manejadorAsignatura: ManejadorEntidad = {
+  enviar: async (operacion) => {
+    const asignatura = await obtenerAsignaturaPorId(operacion.idLocal);
+
+    if (!asignatura) return;
+
+    const datos = {
+      nombre: operacion.nombre ?? asignatura.nombre,
+      color: asignatura.color,
+      profesor: asignatura.profesor,
+      aula: asignatura.aula,
+      notas: asignatura.notas,
+    };
+
+    switch (operacion.accion) {
+      case "crear": {
+        if (asignatura.idServidor != null) return;
+
+        const semestre = await obtenerSemestrePorId(asignatura.idSemestre);
+
+        if (!semestre) return;
+
+        // La creación del semestre va antes en la cola; si falta su id es un
+        // estado inconsistente: se rechaza para no bloquear la cola.
+        if (semestre.idServidor == null) {
+          throw new ErrorApi(
+            "El semestre de la asignatura aún no se sincroniza.",
+            400,
+          );
+        }
+
+        const respuesta = await crearAsignatura(semestre.idServidor, datos);
+        const idServidor = respuesta?.asignatura?.idAsignatura;
+
+        if (typeof idServidor !== "number") {
+          throw new TypeError(
+            "Respuesta inválida del servidor al crear la asignatura.",
+          );
+        }
+
+        await asignarIdServidorAsignatura(asignatura.idAsignatura, idServidor);
+        return;
+      }
+
+      case "editar":
+        if (asignatura.idServidor == null) return;
+        await editarAsignatura(asignatura.idServidor, datos);
+        return;
+
+      case "eliminar":
+        if (asignatura.idServidor == null) return;
+        await eliminarAsignatura(asignatura.idServidor);
+        await eliminarAsignaturaDefinitivamente(asignatura.idAsignatura);
+        return;
+
+      case "seleccionar":
+        // Las asignaturas no se seleccionan.
+        return;
+    }
+  },
+
+  deshacerRechazo: async (operacion, error) => {
+    switch (operacion.accion) {
+      case "crear":
+        await descartarAsignaturaNoSincronizada(operacion.idLocal);
+        break;
+
+      case "eliminar":
+        if (error.estado === 404) {
+          await eliminarAsignaturaDefinitivamente(operacion.idLocal);
+        } else {
+          await restaurarAsignaturaEliminada(operacion.idLocal);
+        }
+        break;
+
+      default:
+        // Editar: la descarga posterior del servidor corrige el estado.
+        break;
+    }
+  },
+
+  rechazoCumplido: (operacion, error) =>
+    operacion.accion === "eliminar" && error.estado === 404,
+};
+
 /** Manejadores disponibles. Las demás entidades se agregan en etapas posteriores. */
 const manejadores: Partial<Record<Entidad, ManejadorEntidad>> = {
   agenda: manejadorAgenda,
+  semestre: manejadorSemestre,
+  asignatura: manejadorAsignatura,
+};
+
+/**
+ * Indica si un rechazo 409 al CREAR corresponde a un registro que el servidor
+ * ya tiene con ese nombre (p. ej. se perdió la respuesta de la creación): en
+ * ese caso la descarga lo trae y no hay nada que informar.
+ *
+ * @param rechazo - Rechazo a evaluar.
+ * @param nombresAgendas - Nombres de agendas del servidor (normalizados).
+ * @param completa - Jerarquía descargada, si hubo.
+ */
+const yaExisteEnServidor = (
+  rechazo: Rechazo,
+  nombresAgendas: Set<string>,
+  completa: AgendaCompleta | null,
+): boolean => {
+  if (
+    rechazo.accion !== "crear" ||
+    rechazo.estadoHttp !== 409 ||
+    rechazo.nombre === null
+  ) {
+    return false;
+  }
+
+  const nombre = normalizarNombre(rechazo.nombre);
+
+  switch (rechazo.entidad) {
+    case "agenda":
+      return nombresAgendas.has(nombre);
+
+    case "semestre":
+      return (
+        completa?.semestres.some((s) => normalizarNombre(s.nombre) === nombre) ??
+        false
+      );
+
+    case "asignatura":
+      return (
+        completa?.asignaturas.some(
+          (a) => normalizarNombre(a.nombre) === nombre,
+        ) ?? false
+      );
+
+    default:
+      return false;
+  }
 };
 
 /**
@@ -265,32 +511,26 @@ export const sincronizarDatos = async (
       const agendasServidor = await listarAgendas();
 
       const aplicada = await reconciliarConServidor(idUsuario, agendasServidor);
+      let completa: AgendaCompleta | null = null;
 
       if (aplicada) {
         const activa = agendasServidor.find(esAgendaActiva);
 
         if (activa) {
-          const completa = await obtenerAgendaCompleta(activa.idAgenda);
+          completa = await obtenerAgendaCompleta(activa.idAgenda);
 
           await reconciliarJerarquia(idUsuario, activa.idAgenda, completa);
         }
       }
 
-      // Un 409 al crear cuya agenda sí está en el servidor significa que la
+      // Un 409 al crear cuyo registro sí está en el servidor significa que la
       // creación ya se había hecho (se perdió la respuesta): no se informa.
       const nombresServidor = new Set(
         agendasServidor.map((agenda) => normalizarNombre(agenda.nombre)),
       );
 
       const aInformar = rechazos.filter(
-        (rechazo) =>
-          !(
-            rechazo.entidad === "agenda" &&
-            rechazo.accion === "crear" &&
-            rechazo.estadoHttp === 409 &&
-            rechazo.nombre !== null &&
-            nombresServidor.has(normalizarNombre(rechazo.nombre))
-          ),
+        (rechazo) => !yaExisteEnServidor(rechazo, nombresServidor, completa),
       );
 
       return await terminar("sincronizado", aInformar);

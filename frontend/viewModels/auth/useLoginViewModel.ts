@@ -8,6 +8,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert } from "react-native";
 import { useAuth } from "@/viewModels/auth/authContext";
+import { irSinHistorial } from "@/viewModels/auth/navegacionSesion";
 import { obtenerMensajeError } from "@/utils/errores";
 import { esCorreoValido } from "@/utils/validaciones";
 
@@ -61,7 +62,7 @@ export function useLoginViewModel() {
       Alert.alert("¡Bienvenido!", "Se ha iniciado sesión correctamente.", [
         {
           text: "Continuar",
-          onPress: () => router.replace("/(tabs)"),
+          onPress: () => irSinHistorial(router, "/(tabs)"),
         },
       ]);
     } catch (error: unknown) {

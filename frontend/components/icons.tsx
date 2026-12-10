@@ -91,3 +91,38 @@ export const PlusIcon = (props: IconProps) => (
 export const BackIcon = (props: IconProps) => (
   <Icon {...props} name="arrow-back" />
 );
+
+// Iconos de Menú (Semestres y Asignaturas)
+export const SemestresIcon = ({ selected, ...props }: CustomIconProps) => (
+  <Icon
+    {...props}
+    name={selected ? "calendar" : "calendar-outline"}
+    fill={Color.primary}
+    style={[
+      props.style,
+      {
+        width: 30,
+        height: 30,
+      },
+    ]}
+  />
+);
+
+export const AsignaturasIcon = ({ selected, ...props }: CustomIconProps) => (
+  <Icon
+    {...props}
+    name={selected ? "bookmark" : "bookmark-outline"}
+    fill={Color.primary}
+    style={[
+      props.style,
+      {
+        width: 30,
+        height: 30,
+      },
+    ]}
+  />
+);
+
+export const CheckIcon = (props: IconProps) => (
+  <Icon {...props} name="checkmark-outline" />
+);

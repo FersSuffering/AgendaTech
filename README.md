@@ -76,7 +76,7 @@ bash pruebas/ejecutarPruebas.sh
 
 ## API
 
-Todas las rutas cuelgan de `/api`. Las de agendas requieren la cabecera `Authorization: Bearer <token>`.
+Todas las rutas cuelgan de `/api`. Todas las demás requieren la cabecera `Authorization: Bearer <token>`.
 
 | Método y ruta | Descripción |
 | --- | --- |
@@ -92,13 +92,20 @@ Todas las rutas cuelgan de `/api`. Las de agendas requieren la cabecera `Authori
 | `PUT /agendas/:idAgenda` | Cambia el nombre |
 | `PUT /agendas/:idAgenda/seleccionar` | La marca como agenda activa |
 | `DELETE /agendas/:idAgenda` | La elimina (no se puede borrar la única); si era la activa, activa otra |
+| `POST /agendas/:idAgenda/semestres` | Crea un semestre inactivo (nombre de hasta 20 caracteres; fechas opcionales, las dos o ninguna) |
+| `PUT /semestres/:idSemestre` | Cambia nombre y fechas (fin posterior al inicio) |
+| `PUT /semestres/:idSemestre/seleccionar` | Lo marca como el semestre activo de su agenda |
+| `DELETE /semestres/:idSemestre` | Lo elimina con todo lo que contiene (no se puede borrar el único); si era el activo, activa el más reciente |
+| `POST /semestres/:idSemestre/asignaturas` | Crea una asignatura (nombre, color `#RRGGBB`, profesor, aula y notas opcionales) |
+| `PUT /asignaturas/:idAsignatura` | Cambia sus datos |
+| `DELETE /asignaturas/:idAsignatura` | La elimina con sus clases, tareas y exámenes |
 
 Bloqueos por correo (funcionan igual si el correo no existe, para no revelar qué correos están registrados):
 
 - **Inicio de sesión:** 3 intentos fallidos bloquean 60 minutos (tabla `bloqueoLogin`). Un inicio correcto reinicia el contador.
 - **Recuperación de contraseña:** 3 códigos incorrectos o 3 solicitudes de código bloquean 30 minutos (tabla `bloqueoRecuperacion`).
 
-Las fechas (`DATE`) y horas (`TIME`) viajan como texto (`YYYY-MM-DD`, `HH:MM:SS`). Los errores siempre se devuelven en JSON.
+Las fechas (`DATE`) y horas (`TIME`) viajan como texto (`YYYY-MM-DD`, `HH:MM:SS`). Los errores siempre se devuelven en JSON. Los nombres de semestres y asignaturas son únicos (sin distinguir acentos ni mayúsculas) dentro de su agenda y de su semestre, respectivamente.
 
 ## Base de datos
 
@@ -146,6 +153,8 @@ utils/          (apoyo)     Funciones puras auxiliares (validaciones, errores).
 | `(auth)/recuperar.tsx` | `auth/useRecuperarViewModel.ts` |
 | `(auth)/restablecer.tsx` | `auth/useRestablecerViewModel.ts` |
 | `(conf)/agendas.tsx` | `agendas/useAgendasViewModel.ts` |
+| `(conf)/semestres.tsx` | `semestres/useSemestresViewModel.ts` |
+| `(conf)/asignaturas.tsx` | `asignaturas/useAsignaturasViewModel.ts` |
 | `(tabs)/index.tsx` | `tabs/useInicioViewModel.ts` |
 | `(tabs)/configuracion.tsx` | `tabs/useConfiguracionViewModel.ts` |
 | `(tabs)/agenda.tsx`, `horario.tsx` | (sin lógica por ahora) |
@@ -174,7 +183,7 @@ viewModels/sync/        SyncProvider: decide cuándo sincronizar (red, primer pl
 ### Decisiones importantes
 
 - **Identificadores:** el id local (`idAgenda`, `idSemestre`...) es estable para la interfaz; `idServidor` guarda el id de MySQL (`NULL` hasta sincronizar).
-- **Cola genérica:** cada operación indica `entidad` (agenda, semestre...), `accion` (crear, editar, seleccionar, eliminar) e `idLocal`. Cada entidad tiene su manejador en `sincronizacionService.ts`; hoy solo existe el de agendas.
+- **Cola genérica:** cada operación indica `entidad` (agenda, semestre...), `accion` (crear, editar, seleccionar, eliminar) e `idLocal`. Cada entidad tiene su manejador en `sincronizacionService.ts`; hoy existen los de agenda, semestre y asignatura. Al enviar, cada manejador lee el estado LOCAL del registro (gana lo último editado) y exige que su padre ya tenga `idServidor`; la cola respeta el orden, así que el padre siempre se crea antes.
 - **Agenda nueva:** nace con un "Semestre 1" activo local, que se enlaza con el del servidor al sincronizar.
 - **Solo se descarga la agenda activa:** al cambiar de agenda se baja la nueva. La descarga solo se aplica si no hay cambios pendientes de enviar.
 - **Conflictos:** gana el último cambio en llegar al servidor.
@@ -198,6 +207,10 @@ viewModels/sync/        SyncProvider: decide cuándo sincronizar (red, primer pl
 
 ## Estado del proyecto
 
-**Listo:** registro, inicio de sesión con bloqueo por intentos, recuperación de contraseña por correo, gestión de agendas, sincronización Offline First de agendas y descarga de la jerarquía de la agenda activa.
+**Listo:** registro, inicio de sesión con bloqueo por intentos, recuperación de contraseña por correo, y gestión Offline First de agendas, semestres y asignaturas (pantallas en Ajustes: Agendas, Semestres y Asignaturas). Descarga de la jerarquía de la agenda activa.
 
-**Pendiente:** endpoints, repositorios locales y sincronización de escritura de semestres, asignaturas, clases, tareas, exámenes y recordatorios (por etapas); pantallas de Agenda, Horario e Inicio; notificaciones; compilación para iOS.
+- Semestres: se administran los de la agenda activa. Siempre hay al menos uno y exactamente uno activo; al eliminar el activo pasa a serlo el más reciente.
+- Asignaturas: se administran las del semestre activo.
+- Los estados de tareas, exámenes y recordatorios son `Pendiente`, `Hecho` y `Archivado` (por defecto `Pendiente`).
+
+**Pendiente (por etapas):** tareas y vista Agenda (por día, con "Vencido" y filtros Todo / Hecho / Pendientes / Archivado), clases y Horario, exámenes, recordatorios, Inicio completo y notificaciones, compilación para iOS.

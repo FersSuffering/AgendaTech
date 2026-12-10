@@ -128,6 +128,132 @@ export const eliminarOperacionesDeEntidad = async (
 };
 
 /**
+ * Condición SQL que selecciona, dentro de una consulta sobre `asignatura`, las
+ * asignaturas de un semestre. Se usa para localizar lo que cuelga de ellas.
+ */
+const asignaturasDeSemestre =
+  "SELECT idAsignatura FROM asignatura WHERE idSemestre = ?";
+
+/**
+ * Elimina las operaciones pendientes de TODO lo que cuelga de unas asignaturas
+ * (clases, tareas y exámenes). `consultaAsignaturas` devuelve sus ids locales.
+ *
+ * @param baseDatos - Conexión (dentro de una transacción).
+ * @param consultaAsignaturas - Subconsulta que devuelve `idAsignatura`.
+ * @param parametros - Parámetros de la subconsulta.
+ */
+const eliminarOperacionesDeHijosDeAsignaturas = async (
+  baseDatos: BaseDatos,
+  consultaAsignaturas: string,
+  parametros: number[],
+): Promise<void> => {
+  const hijos: [Entidad, string, string][] = [
+    ["clase", "clase", "idClase"],
+    ["tarea", "tarea", "idTarea"],
+    ["examen", "examen", "idExamen"],
+  ];
+
+  for (const [entidad, tabla, columna] of hijos) {
+    await baseDatos.runAsync(
+      `DELETE FROM colaSincronizacion
+       WHERE entidad = ? AND idLocal IN (
+         SELECT ${columna} FROM ${tabla}
+         WHERE idAsignatura IN (${consultaAsignaturas})
+       )`,
+      [entidad, ...parametros],
+    );
+  }
+};
+
+/**
+ * Elimina las operaciones pendientes de una asignatura y de todo lo que
+ * contiene (clases, tareas y exámenes), sin tocar las de la asignatura misma.
+ * Se usa cuando la asignatura se elimina: el servidor borra esos datos en
+ * cascada, así que enviarlos antes sería inútil.
+ *
+ * @param baseDatos - Conexión (dentro de una transacción).
+ * @param idAsignatura - Identificador local de la asignatura.
+ */
+export const eliminarOperacionesDeHijosDeAsignatura = (
+  baseDatos: BaseDatos,
+  idAsignatura: number,
+): Promise<void> =>
+  eliminarOperacionesDeHijosDeAsignaturas(
+    baseDatos,
+    "SELECT ?",
+    [idAsignatura],
+  );
+
+/**
+ * Elimina las operaciones pendientes de todo lo que cuelga de un semestre:
+ * sus asignaturas y lo que ellas contienen.
+ *
+ * @param baseDatos - Conexión (dentro de una transacción).
+ * @param idSemestre - Identificador local del semestre.
+ */
+export const eliminarOperacionesDeHijosDeSemestre = async (
+  baseDatos: BaseDatos,
+  idSemestre: number,
+): Promise<void> => {
+  await eliminarOperacionesDeHijosDeAsignaturas(
+    baseDatos,
+    asignaturasDeSemestre,
+    [idSemestre],
+  );
+
+  await baseDatos.runAsync(
+    `DELETE FROM colaSincronizacion
+     WHERE entidad = 'asignatura' AND idLocal IN (${asignaturasDeSemestre})`,
+    [idSemestre],
+  );
+};
+
+/**
+ * Elimina las operaciones pendientes de todo lo que cuelga de una agenda:
+ * sus semestres, asignaturas, clases, tareas, exámenes y recordatorios.
+ * Debe llamarse ANTES de borrar las filas (las consultas las necesitan).
+ *
+ * @param baseDatos - Conexión (dentro de una transacción).
+ * @param idAgenda - Identificador local de la agenda.
+ */
+export const eliminarOperacionesDeHijosDeAgenda = async (
+  baseDatos: BaseDatos,
+  idAgenda: number,
+): Promise<void> => {
+  const asignaturasDeAgenda = `SELECT a.idAsignatura FROM asignatura a
+     INNER JOIN semestre s ON s.idSemestre = a.idSemestre
+     WHERE s.idAgenda = ?`;
+
+  await eliminarOperacionesDeHijosDeAsignaturas(
+    baseDatos,
+    asignaturasDeAgenda,
+    [idAgenda],
+  );
+
+  await baseDatos.runAsync(
+    `DELETE FROM colaSincronizacion
+     WHERE entidad = 'asignatura' AND idLocal IN (${asignaturasDeAgenda})`,
+    [idAgenda],
+  );
+
+  await baseDatos.runAsync(
+    `DELETE FROM colaSincronizacion
+     WHERE entidad = 'semestre' AND idLocal IN (
+       SELECT idSemestre FROM semestre WHERE idAgenda = ?
+     )`,
+    [idAgenda],
+  );
+
+  await baseDatos.runAsync(
+    `DELETE FROM colaSincronizacion
+     WHERE entidad = 'recordatorio' AND idLocal IN (
+       SELECT idRecordatorio FROM recordatorio WHERE idAgenda = ?
+     )`,
+    [idAgenda],
+  );
+};
+
+/**
  * Obtiene la operación más antigua del usuario que sigue pendiente.
  *
  * @param idUsuario - Usuario dueño de la cola.

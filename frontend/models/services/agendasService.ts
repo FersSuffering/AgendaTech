@@ -6,13 +6,7 @@
  */
 import type { Agenda } from "@/models/agenda";
 import type { AgendaCompleta, Semestre } from "@/models/jerarquia";
-import { obtenerToken } from "./authService";
-import { ErrorApi } from "./errorApi";
-import { solicitarJson } from "./http";
-import { URL_BASE_API } from "../../constants/api";
-
-/** URL base de la API de agendas. */
-const urlApiAgendas = `${URL_BASE_API}/api/agendas`;
+import { solicitarConSesion } from "./apiConSesion";
 
 /** Respuesta del servidor al crear una agenda. */
 export interface RespuestaCrearAgenda {
@@ -22,59 +16,14 @@ export interface RespuestaCrearAgenda {
   semestre?: Semestre;
 }
 
-/**
- * Obtiene el token de sesión o lanza un error si no existe.
- *
- * @returns Token de sesión vigente.
- * @throws {ErrorApi} Si no hay sesión activa (estado 401).
- */
-const obtenerTokenRequerido = async (): Promise<string> => {
-  const token = await obtenerToken();
-
-  if (!token) {
-    throw new ErrorApi("No existe una sesión activa.", 401);
-  }
-
-  return token;
-};
-
-/**
- * Hace una petición autenticada a la API de agendas.
- *
- * @param ruta - Ruta dentro de `/api/agendas` ("" para la raíz).
- * @param metodo - Método HTTP.
- * @param cuerpo - Datos JSON a enviar (opcional).
- * @param mensajeError - Mensaje si el servidor rechaza sin explicar el motivo.
- * @returns Cuerpo JSON de la respuesta.
- * @throws {ErrorApi} Si el servidor rechaza la petición (incluye sesión inválida).
- * @throws {Error} Si no se pudo contactar al servidor.
- */
-const solicitarConSesion = async <T = any>(
+/** Hace una petición autenticada a `/api/agendas`. */
+const solicitarAgendas = <T = any>(
   ruta: string,
   metodo: "GET" | "POST" | "PUT" | "DELETE",
   cuerpo: unknown,
   mensajeError: string,
-): Promise<T> => {
-  const token = await obtenerTokenRequerido();
-
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-  };
-
-  if (cuerpo !== undefined) {
-    headers["Content-Type"] = "application/json";
-  }
-
-  return solicitarJson<T>(
-    `${urlApiAgendas}${ruta}`,
-    {
-      method: metodo,
-      headers,
-      body: cuerpo !== undefined ? JSON.stringify(cuerpo) : undefined,
-    },
-    mensajeError,
-  );
-};
+): Promise<T> =>
+  solicitarConSesion<T>(`/agendas${ruta}`, metodo, cuerpo, mensajeError);
 
 /**
  * Lista las agendas del usuario.
@@ -82,7 +31,7 @@ const solicitarConSesion = async <T = any>(
  * @returns Arreglo de agendas.
  */
 export const listarAgendas = async (): Promise<Agenda[]> => {
-  const data = await solicitarConSesion<{ agendas?: Agenda[] }>(
+  const data = await solicitarAgendas<{ agendas?: Agenda[] }>(
     "",
     "GET",
     undefined,
@@ -106,7 +55,7 @@ export const listarAgendas = async (): Promise<Agenda[]> => {
 export const obtenerAgendaCompleta = async (
   idAgenda: number,
 ): Promise<AgendaCompleta> => {
-  const data = await solicitarConSesion<Partial<AgendaCompleta>>(
+  const data = await solicitarAgendas<Partial<AgendaCompleta>>(
     `/${idAgenda}/completa`,
     "GET",
     undefined,
@@ -131,7 +80,7 @@ export const obtenerAgendaCompleta = async (
  * @returns Respuesta del servidor (incluye la agenda y su semestre inicial).
  */
 export const crearAgenda = (nombre: string): Promise<RespuestaCrearAgenda> =>
-  solicitarConSesion<RespuestaCrearAgenda>(
+  solicitarAgendas<RespuestaCrearAgenda>(
     "",
     "POST",
     { nombre },
@@ -145,7 +94,7 @@ export const crearAgenda = (nombre: string): Promise<RespuestaCrearAgenda> =>
  * @returns Respuesta del servidor.
  */
 export const seleccionarAgenda = (idAgenda: number) =>
-  solicitarConSesion(
+  solicitarAgendas(
     `/${idAgenda}/seleccionar`,
     "PUT",
     undefined,
@@ -160,7 +109,7 @@ export const seleccionarAgenda = (idAgenda: number) =>
  * @returns Respuesta del servidor.
  */
 export const editarAgenda = (idAgenda: number, nombre: string) =>
-  solicitarConSesion(
+  solicitarAgendas(
     `/${idAgenda}`,
     "PUT",
     { nombre },
@@ -174,7 +123,7 @@ export const editarAgenda = (idAgenda: number, nombre: string) =>
  * @returns Respuesta del servidor.
  */
 export const eliminarAgenda = (idAgenda: number) =>
-  solicitarConSesion(
+  solicitarAgendas(
     `/${idAgenda}`,
     "DELETE",
     undefined,

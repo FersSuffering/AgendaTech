@@ -23,7 +23,7 @@ export type Repeticion =
 export type Prioridad = "Alta" | "Media" | "Baja" | "Nula";
 
 /** Estado de una tarea, examen o recordatorio. */
-export type Estado = "En Progreso" | "Completado" | "Archivado";
+export type Estado = "Pendiente" | "Hecho" | "Archivado";
 
 /** Tipo de examen. */
 export type TipoExamen = "Escrito" | "Oral" | "Practico";
