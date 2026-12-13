@@ -64,7 +64,9 @@ import {
   restaurarTareaEliminada,
 } from "@/models/repositories/tareasRepository";
 import {
+  asignarIdServidorExamen,
   eliminarExamenDefinitivamente,
+  obtenerAsignaturaServidorDeExamen,
   obtenerExamenPorId,
   restaurarExamenEliminado,
 } from "@/models/repositories/examenesRepository";
@@ -88,7 +90,7 @@ import {
 import { esErrorApi, esErrorDeRed, ErrorApi } from "./errorApi";
 import { editarRecordatorio, eliminarRecordatorio } from "./recordatoriosService";
 import { crearTarea, editarTarea, eliminarTarea } from "./tareasService";
-import { editarExamen, eliminarExamen } from "./examenesService";
+import { crearExamen, editarExamen, eliminarExamen } from "./examenesService";
 import {
   crearSemestre,
   editarSemestre,
@@ -612,16 +614,33 @@ const manejadorTarea: ManejadorEntidad = {
     operacion.accion === "eliminar" && error.estado === 404,
 };
 
-/**
- * Manejador de los exámenes. Todavía no se crean desde la app: solo se editan
- * y eliminan los que ya existen en el servidor.
- */
+/** Manejador de los exámenes. Lee el estado local al enviar. */
 const manejadorExamen: ManejadorEntidad = {
   enviar: async (operacion) => {
     const examen = await obtenerExamenPorId(operacion.idLocal);
     if (!examen) return;
 
     switch (operacion.accion) {
+      case "crear": {
+        if (examen.eliminada) return;
+        if (examen.idServidor != null) return;
+
+        const idAsignaturaServidor = await obtenerAsignaturaServidorDeExamen(operacion.idLocal);
+        if (idAsignaturaServidor == null) {
+          throw new Error("La asignatura del examen todavía no está sincronizada.");
+        }
+
+        const respuesta = await conRutaDisponible(() =>
+          crearExamen(idAsignaturaServidor, { ...datosElementoParaServidor(examen), tipo: examen.tipo }),
+        );
+        const idServidor = respuesta?.examen?.idExamen;
+        if (typeof idServidor !== "number") {
+          throw new TypeError("Respuesta inválida del servidor al crear el examen.");
+        }
+        await asignarIdServidorExamen(operacion.idLocal, idServidor);
+        return;
+      }
+
       case "editar": {
         if (examen.eliminada || examen.idServidor == null) return;
         const idServidor = examen.idServidor;
@@ -639,19 +658,28 @@ const manejadorExamen: ManejadorEntidad = {
         return;
       }
 
-      default:
-        // "crear" y "seleccionar" no existen para exámenes.
+      case "seleccionar":
         return;
     }
   },
 
   deshacerRechazo: async (operacion, error) => {
-    if (operacion.accion !== "eliminar") return;
+    switch (operacion.accion) {
+      case "crear":
+        await eliminarExamenDefinitivamente(operacion.idLocal);
+        break;
 
-    if (error.estado === 404) {
-      await eliminarExamenDefinitivamente(operacion.idLocal);
-    } else {
-      await restaurarExamenEliminado(operacion.idLocal);
+      case "eliminar":
+        if (error.estado === 404) {
+          await eliminarExamenDefinitivamente(operacion.idLocal);
+        } else {
+          await restaurarExamenEliminado(operacion.idLocal);
+        }
+        break;
+
+      default:
+        // Editar: la descarga posterior del servidor corrige el estado.
+        break;
     }
   },
 

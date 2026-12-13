@@ -1,6 +1,5 @@
 /**
  * Servicio de exámenes (capa Model). Los identificadores son los del SERVIDOR.
- * La creación de exámenes aún no existe en la app.
  */
 import { solicitarConSesion } from "./apiConSesion";
 import type { DatosTareaServidor } from "./tareasService";
@@ -9,6 +8,18 @@ import type { DatosTareaServidor } from "./tareasService";
 export interface DatosExamenServidor extends DatosTareaServidor {
   tipo: string;
 }
+
+/** Crea un examen dentro de una asignatura del servidor. */
+export const crearExamen = (
+  idAsignatura: number,
+  datos: DatosExamenServidor,
+): Promise<{ mensaje: string; examen: { idExamen: number } }> =>
+  solicitarConSesion(
+    `/asignaturas/${idAsignatura}/examenes`,
+    "POST",
+    datos,
+    "Error al crear el examen.",
+  );
 
 /** Cambia todos los datos de un examen (incluidos estado y archivado). */
 export const editarExamen = (idExamen: number, datos: DatosExamenServidor) =>

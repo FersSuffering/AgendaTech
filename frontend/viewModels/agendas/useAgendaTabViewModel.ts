@@ -166,7 +166,7 @@ export function useAgendaTabViewModel() {
     const ruta =
       e.tipo === "Recordatorio" ? "/recordatorios/crear"
       : e.tipo === "Tarea" ? "/tareas/crear"
-      : "/examenes/editar";
+      : "/examenes/crear";
     router.push({ pathname: ruta, params: { id: String(e.id) } });
   };
 

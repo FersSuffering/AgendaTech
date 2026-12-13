@@ -29,6 +29,51 @@ const buscarExamenDelUsuario = async (idExamen, idUsuario) => {
   return filas.length > 0;
 };
 
+// CREAR EXAMEN (en una asignatura del usuario)
+exports.crearExamen = async (req, res) => {
+  try {
+    const { idAsignatura } = req.params;
+
+    if (!esIdValido(idAsignatura)) {
+      return res.status(400).json({ mensaje: "El ID de la asignatura no es válido." });
+    }
+
+    const { error, datos } = validarExamen(req.body);
+    if (error) return res.status(400).json({ mensaje: error });
+
+    const [asignaturas] = await pool.execute(
+      `SELECT s.idAsignatura
+       FROM asignatura s
+       INNER JOIN semestre m ON m.idSemestre = s.idSemestre
+       INNER JOIN agenda a ON a.idAgenda = m.idAgenda
+       WHERE s.idAsignatura = ? AND a.idUsuario = ?`,
+      [idAsignatura, req.usuario.idUsuario],
+    );
+    if (!asignaturas.length) {
+      return res.status(404).json({ mensaje: "Asignatura no encontrada." });
+    }
+
+    const [resultado] = await pool.execute(
+      `INSERT INTO examen
+        (idAsignatura, nombre, tipo, fechaVencimiento, horaVencimiento, prioridad,
+         estado, archivado, nota)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        idAsignatura, datos.nombre, datos.tipo, datos.fechaVencimiento, datos.horaVencimiento,
+        datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.nota,
+      ],
+    );
+
+    return res.status(201).json({
+      mensaje: "Examen creado correctamente.",
+      examen: { idExamen: resultado.insertId },
+    });
+  } catch (error) {
+    console.error("Error creando examen:", error);
+    return res.status(500).json({ mensaje: "Error al crear el examen." });
+  }
+};
+
 // EDITAR EXAMEN (la asignatura no cambia)
 exports.editarExamen = async (req, res) => {
   try {

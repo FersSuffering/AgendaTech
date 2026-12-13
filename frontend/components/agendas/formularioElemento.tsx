@@ -33,13 +33,13 @@ const COLOR_PRIORIDAD: Record<Prioridad, string> = {
 const Icono = (nombre: string) => (props: any) => <Icon {...props} name={nombre} />;
 
 interface Props {
-  /** "Tarea": crear o editar. "Examen": solo editar. */
+  /** "Tarea" o "Examen": crear o editar. */
   tipo: "Tarea" | "Examen";
 }
 
 /**
  * Formulario de tarea (misma plantilla que el de recordatorio, con asignatura
- * en lugar de color y repetición) y de edición de examen (agrega el tipo).
+ * en lugar de color y repetición) y de examen (agrega el tipo de examen).
  * Recibe `id` (identificador local) como parámetro de la ruta al editar.
  */
 export default function FormularioElemento({ tipo }: Props) {
@@ -193,7 +193,7 @@ export default function FormularioElemento({ tipo }: Props) {
             </Text>
             {menu === "asignatura" && asignaturas.length === 0 && (
               <Text style={styles.sinAsignaturas}>
-                Aún no tienes asignaturas. Crea una en Ajustes para poder agregar tareas.
+                Aún no tienes asignaturas. Crea una en Ajustes para poder agregar tareas y exámenes.
               </Text>
             )}
             {menu === "asignatura" && asignaturas.map((opcion) => (

@@ -811,6 +811,40 @@ prueba("exámenes: se listan con color de su asignatura; archivar y editar enví
   } finally { global.fetch = original; }
 });
 
+prueba("exámenes: crear sin conexión (tipo y color de su asignatura) y sincronizar con POST; queda enlazado al servidor", async () => {
+  const a = servidor.sembrar(U, "A", 1);
+  const asigS = servidor.sembrarAsignatura(servidor.semestreDe(a.idAgenda).idSemestre, "Química", { color: "#2F80ED" });
+  await sync();
+  const tareas = require(path.join(BUILD, "models/repositories/tareasRepository.js"));
+  const ex = require(path.join(BUILD, "models/repositories/examenesRepository.js"));
+  const [asigL] = await tareas.listarAsignaturasElegibles(U);
+  await assert.rejects(ex.crearExamenLocal(U, { idAsignatura: 99999, nombre: "x", nota: null, fechaVencimiento: "2026-03-01", horaVencimiento: "09:00:00", prioridad: "Nula", estado: "Pendiente" }), /Asignatura no encontrada/);
+  const id = await ex.crearExamenLocal(U, { idAsignatura: asigL.idAsignatura, nombre: "Final", tipo: "Practico", nota: null, fechaVencimiento: "2026-06-01", horaVencimiento: "08:00:00", prioridad: "Alta", estado: "Pendiente" });
+  let [e] = await ex.listarExamenesLocales(U);
+  assert.equal(e.color, "#2F80ED"); assert.equal(e.tipo, "Practico"); assert.equal(e.archivado, 0);
+
+  const llamadas = []; const original = global.fetch;
+  global.fetch = async (url, op = {}) => {
+    if (/\/asignaturas\/\d+\/examenes$/.test(String(url)) && op.method === "POST") {
+      const cuerpo = JSON.parse(op.body); llamadas.push([String(url), cuerpo]);
+      const x = servidor.sembrarExamen(asigS.idAsignatura, cuerpo.nombre, cuerpo);
+      return resp(201, { mensaje: "ok", examen: { idExamen: x.idExamen } });
+    }
+    return original(url, op);
+  };
+  try {
+    await ex.cambiarArchivadoExamenLocal(U, id, true);          // se fusiona con la creación pendiente
+    assert.equal(await cola.contarOperacionesPendientes(U), 1);
+    const r = await sync();
+    assert.equal(r.estado, "sincronizado"); assert.equal(r.rechazadas.length, 0);
+    assert.equal(llamadas.length, 1);
+    assert.ok(llamadas[0][0].endsWith(`/asignaturas/${asigS.idAsignatura}/examenes`));
+    assert.equal(llamadas[0][1].tipo, "Practico"); assert.equal(llamadas[0][1].archivado, true);
+    const guardado = await ex.obtenerExamenPorId(id);
+    assert.ok(guardado.idServidor != null); assert.equal(guardado.archivado, 1);
+  } finally { global.fetch = original; }
+});
+
 prueba("migración 3: las operaciones que ya estaban en la cola se conservan con entidad y acción", async () => {
   const d = new BaseSqlite(":memory:");
   d.exec(migraciones[1]); d.exec(migraciones[2]);

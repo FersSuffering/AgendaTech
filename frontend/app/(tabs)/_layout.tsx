@@ -71,13 +71,14 @@ export default function TabsLayout() {
                   setMenuAgregar(false);
                   if (nombre === "Recordatorio") router.push("/recordatorios/crear");
                   else if (nombre === "Tarea") router.push("/tareas/crear");
+                  else if (nombre === "Examen") router.push("/examenes/crear");
                 }}
               >
                 <View style={styles.circuloIcono}>
                   <Icono fill={Color.primary} style={styles.iconoOpcion} />
                 </View>
                 <Text style={styles.textoOpcion}>{nombre}</Text>
-                {nombre !== "Recordatorio" && nombre !== "Tarea" && (
+                {nombre === "Clase" && (
                   <Text style={styles.proximamente}>Próximamente</Text>
                 )}
               </Pressable>

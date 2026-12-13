@@ -1,8 +1,7 @@
 /**
  * Repositorio local de exámenes. Las escrituras se guardan primero en SQLite y se
  * encolan para sincronización (Offline First). Un examen siempre pertenece a una
- * asignatura; su color es el de esa asignatura. Todavía no se pueden crear
- * exámenes desde la app: aquí solo se listan, editan, archivan y eliminan.
+ * asignatura; su color es el de esa asignatura.
  */
 import { ejecutarEnSerie, obtenerBaseDatos, type BaseDatos } from "@/models/database/baseDatos";
 import {
@@ -17,14 +16,14 @@ export interface NuevoExamen {
   /** Identificador LOCAL de la asignatura. Al editar no cambia (se ignora). */
   idAsignatura: number;
   nombre: string;
-  /** Si no se indica se conserva el actual. */
+  /** Al crear es "Escrito"; al editar, si no se indica se conserva el actual. */
   tipo?: TipoExamen;
   nota: string | null;
   fechaVencimiento: string;
   horaVencimiento: string;
   prioridad: Prioridad;
   estado: Estado;
-  /** Si no se indica se conserva el valor actual. */
+  /** Al crear es `false`; al editar, si no se indica se conserva el valor actual. */
   archivado?: boolean;
 }
 
@@ -56,9 +55,68 @@ export const listarExamenesLocales = async (idUsuario: number): Promise<ExamenLi
   );
 };
 
+/** La asignatura debe existir y ser del usuario. */
+const verificarAsignatura = async (db: BaseDatos, idUsuario: number, idAsignatura: number) => {
+  const fila = await db.getFirstAsync<{ idAsignatura: number }>(
+    `SELECT s.idAsignatura FROM asignatura s
+     INNER JOIN semestre m ON m.idSemestre = s.idSemestre
+     INNER JOIN agenda a ON a.idAgenda = m.idAgenda
+     WHERE s.idAsignatura = ? AND a.idUsuario = ?
+       AND s.eliminada = 0 AND m.eliminada = 0 AND a.eliminada = 0`,
+    [idAsignatura, idUsuario],
+  );
+  if (!fila) throw new Error("Asignatura no encontrada.");
+};
+
+export const crearExamenLocal = (idUsuario: number, datos: NuevoExamen): Promise<number> =>
+  ejecutarEnSerie(async () => {
+    const db = await obtenerBaseDatos();
+    let idExamen = 0;
+
+    await db.withTransactionAsync(async () => {
+      await verificarAsignatura(db, idUsuario, datos.idAsignatura);
+
+      const resultado = await db.runAsync(
+        `INSERT INTO examen
+          (idAsignatura, nombre, tipo, fechaVencimiento, horaVencimiento, prioridad,
+           estado, archivado, nota)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          datos.idAsignatura, datos.nombre, datos.tipo ?? "Escrito", datos.fechaVencimiento,
+          datos.horaVencimiento, datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.nota,
+        ],
+      );
+      idExamen = resultado.lastInsertRowId;
+
+      await encolarOperacion(db, {
+        idUsuario, entidad: "examen", accion: "crear", idLocal: idExamen, nombre: datos.nombre,
+      });
+    });
+
+    return idExamen;
+  });
+
 export const obtenerExamenPorId = async (idExamen: number): Promise<FilaExamen | null> => {
   const db = await obtenerBaseDatos();
   return db.getFirstAsync<FilaExamen>("SELECT * FROM examen WHERE idExamen = ?", [idExamen]);
+};
+
+export const asignarIdServidorExamen = (idExamen: number, idServidor: number): Promise<void> =>
+  ejecutarEnSerie(async () => {
+    const db = await obtenerBaseDatos();
+    await db.runAsync("UPDATE examen SET idServidor = ? WHERE idExamen = ?", [idServidor, idExamen]);
+  });
+
+/** Identificador EN EL SERVIDOR de la asignatura de un examen (o `null` si aún no se sincroniza). */
+export const obtenerAsignaturaServidorDeExamen = async (idExamen: number): Promise<number | null> => {
+  const db = await obtenerBaseDatos();
+  const fila = await db.getFirstAsync<{ idServidor: number | null }>(
+    `SELECT s.idServidor FROM examen t
+     INNER JOIN asignatura s ON s.idAsignatura = t.idAsignatura
+     WHERE t.idExamen = ?`,
+    [idExamen],
+  );
+  return fila?.idServidor ?? null;
 };
 
 /** Obtiene un examen visible (no eliminado) que pertenezca al usuario. */

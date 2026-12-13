@@ -11,6 +11,11 @@ const tareasController = require("../controllers/tareasController");
 // Crear tarea en una asignatura
 router.post("/:idAsignatura/tareas", tareasController.crearTarea);
 
+const examenesController = require("../controllers/examenesController");
+
+// Crear examen en una asignatura
+router.post("/:idAsignatura/examenes", examenesController.crearExamen);
+
 // Editar asignatura
 router.put("/:idAsignatura", asignaturasController.editarAsignatura);
 

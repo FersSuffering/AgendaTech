@@ -1,5 +1,5 @@
 /**
- * ViewModel del formulario de tarea (crear / editar) y de examen (solo editar).
+ * ViewModel del formulario de tarea y de examen (crear / editar).
  * Ambos comparten campos: nombre, nota, fecha, hora, prioridad, estado y
  * asignatura; el examen además tiene un tipo (Escrito, Oral o Práctico).
  */
@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Alert } from "react-native";
 import type { Prioridad, TipoExamen } from "@/models/jerarquia";
 import {
+  crearExamenLocal,
   editarExamenLocal,
   obtenerExamenPorId,
 } from "@/models/repositories/examenesRepository";
@@ -34,8 +35,8 @@ const textoAHora = (texto: string): Date => {
 };
 
 /**
- * @param tipoElemento - "Tarea" (crear o editar) o "Examen" (solo editar).
- * @param idElemento - Identificador LOCAL a editar; si se omite, se crea una tarea.
+ * @param tipoElemento - "Tarea" o "Examen".
+ * @param idElemento - Identificador LOCAL a editar; si se omite, se crea uno nuevo.
  */
 export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElemento?: number) {
   const editando = idElemento !== undefined;
@@ -114,7 +115,7 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
       return false;
     }
     if (idAsignatura === null) {
-      Alert.alert("Aviso", "Primero crea una asignatura para poder asignarle una tarea.");
+      Alert.alert("Aviso", `Primero crea una asignatura para poder asignarle ${tipoElemento === "Tarea" ? "una tarea" : "un examen"}.`);
       return false;
     }
     if (!esFechaValida(fechaVencimiento)) {
@@ -136,7 +137,9 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
     try {
       setGuardando(true);
       if (tipoElemento === "Examen") {
-        await editarExamenLocal(idUsuario, idElemento!, { ...datos, tipo: tipoExamen });
+        const conTipo = { ...datos, tipo: tipoExamen };
+        if (idElemento !== undefined) await editarExamenLocal(idUsuario, idElemento, conTipo);
+        else await crearExamenLocal(idUsuario, conTipo);
       } else if (idElemento !== undefined) {
         await editarTareaLocal(idUsuario, idElemento, datos);
       } else {
@@ -147,7 +150,7 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
         "Correcto",
         editando
           ? `${tipoElemento === "Tarea" ? "La tarea" : "El examen"} se actualizó correctamente.`
-          : "La tarea se guardó correctamente.",
+          : `${tipoElemento === "Tarea" ? "La tarea" : "El examen"} se guardó correctamente.`,
       );
       return true;
     } catch (error: any) {
