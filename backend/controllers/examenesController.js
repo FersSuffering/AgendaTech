@@ -1,0 +1,89 @@
+const pool = require("../config/database");
+const { esIdValido } = require("../utils/validaciones");
+const { validarTarea } = require("./tareasController");
+
+const TIPOS = ["Escrito", "Oral", "Practico"];
+
+/** Valida un examen: los campos de una tarea más su tipo. */
+const validarExamen = (cuerpo) => {
+  const resultado = validarTarea(cuerpo);
+  if (resultado.error) return resultado;
+
+  const { tipo = "Escrito" } = cuerpo ?? {};
+  if (!TIPOS.includes(tipo)) return { error: "El tipo de examen no es válido." };
+
+  return { datos: { ...resultado.datos, tipo } };
+};
+
+/** ¿El examen pertenece a una agenda del usuario? */
+const buscarExamenDelUsuario = async (idExamen, idUsuario) => {
+  const [filas] = await pool.execute(
+    `SELECT e.idExamen
+     FROM examen e
+     INNER JOIN asignatura s ON s.idAsignatura = e.idAsignatura
+     INNER JOIN semestre m ON m.idSemestre = s.idSemestre
+     INNER JOIN agenda a ON a.idAgenda = m.idAgenda
+     WHERE e.idExamen = ? AND a.idUsuario = ?`,
+    [idExamen, idUsuario],
+  );
+  return filas.length > 0;
+};
+
+// EDITAR EXAMEN (la asignatura no cambia)
+exports.editarExamen = async (req, res) => {
+  try {
+    const { idExamen } = req.params;
+
+    if (!esIdValido(idExamen)) {
+      return res.status(400).json({ mensaje: "El ID del examen no es válido." });
+    }
+
+    const { error, datos } = validarExamen(req.body);
+    if (error) return res.status(400).json({ mensaje: error });
+
+    if (!(await buscarExamenDelUsuario(idExamen, req.usuario.idUsuario))) {
+      return res.status(404).json({ mensaje: "Examen no encontrado." });
+    }
+
+    await pool.execute(
+      `UPDATE examen
+       SET nombre = ?, tipo = ?, fechaVencimiento = ?, horaVencimiento = ?,
+           prioridad = ?, estado = ?, archivado = ?, nota = ?
+       WHERE idExamen = ?`,
+      [
+        datos.nombre, datos.tipo, datos.fechaVencimiento, datos.horaVencimiento,
+        datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.nota, idExamen,
+      ],
+    );
+
+    return res.json({
+      mensaje: "Examen actualizado correctamente.",
+      examen: { idExamen: Number(idExamen) },
+    });
+  } catch (error) {
+    console.error("Error editando examen:", error);
+    return res.status(500).json({ mensaje: "Error al editar el examen." });
+  }
+};
+
+// ELIMINAR EXAMEN
+exports.eliminarExamen = async (req, res) => {
+  try {
+    const { idExamen } = req.params;
+
+    if (!esIdValido(idExamen)) {
+      return res.status(400).json({ mensaje: "El ID del examen no es válido." });
+    }
+
+    if (!(await buscarExamenDelUsuario(idExamen, req.usuario.idUsuario))) {
+      return res.status(404).json({ mensaje: "Examen no encontrado." });
+    }
+
+    await pool.execute("DELETE FROM examen WHERE idExamen = ?", [idExamen]);
+
+    return res.json({ mensaje: "Examen eliminado correctamente." });
+  } catch (error) {
+    console.error("Error eliminando examen:", error);
+    return res.status(500).json({ mensaje: "Error al eliminar el examen." });
+  }
+};

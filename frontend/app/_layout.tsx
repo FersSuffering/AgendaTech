@@ -31,6 +31,14 @@ export default function RootLayout() {
                 name="recordatorios/crear"
                 options={{ presentation: "modal", animation: "slide_from_bottom" }}
               />
+              <Stack.Screen
+                name="tareas/crear"
+                options={{ presentation: "modal", animation: "slide_from_bottom" }}
+              />
+              <Stack.Screen
+                name="examenes/editar"
+                options={{ presentation: "modal", animation: "slide_from_bottom" }}
+              />
             </Stack>
           </SyncProvider>
         </AuthProvider>

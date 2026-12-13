@@ -667,6 +667,150 @@ prueba("reconciliarJerarquia: una operación encolada mientras se descarga hace 
   assert.deepEqual(await nombres(), ["Mientras tanto", "A"]);
 });
 
+prueba("descarga de un servidor sin el campo archivado: se conserva el archivado local; con el campo, manda el servidor", async () => {
+  const a = servidor.sembrar(U, "A", 1);
+  const rec = servidor.sembrarRecordatorio(a.idAgenda, "Pagar");
+  await sync();
+  const db = await obtenerBaseDatos();
+  await db.runAsync("UPDATE recordatorio SET archivado = 1");
+  const jer = require(path.join(BUILD, "models/repositories/jerarquiaRepository.js"));
+  const sinCampo = servidor.completa(a.idAgenda);              // el servidor de prueba no envía `archivado`
+  assert.equal(await jer.reconciliarJerarquia(U, a.idAgenda, sinCampo), true);
+  assert.equal((await recs.listarRecordatoriosLocales(U))[0].archivado, 1, "no se reinicia");
+  const conCampo = servidor.completa(a.idAgenda);
+  conCampo.recordatorios = conCampo.recordatorios.map((r) => ({ ...r, archivado: 0 }));
+  assert.equal(await jer.reconciliarJerarquia(U, a.idAgenda, conCampo), true);
+  assert.equal((await recs.listarRecordatoriosLocales(U))[0].archivado, 0, "el servidor manda");
+});
+
+prueba("archivar un recordatorio ya sincronizado: se envía archivado=true y la descarga posterior lo conserva", async () => {
+  const a = servidor.sembrar(U, "A", 1);
+  const rec = servidor.sembrarRecordatorio(a.idAgenda, "Pagar", { estado: "Hecho", archivado: 0 });
+  await sync();
+  const [local] = await recs.listarRecordatoriosLocales(U);
+  await recs.cambiarArchivadoRecordatorioLocal(U, local.idRecordatorio, true);
+  const original = global.fetch; let cuerpoPut = null;
+  global.fetch = async (url, op = {}) => {
+    const m = /\/recordatorios\/(\d+)$/.exec(String(url));
+    if (m && op.method === "PUT") {
+      cuerpoPut = JSON.parse(op.body);
+      Object.assign(servidor.recordatorios.find((x) => x.idRecordatorio === Number(m[1])), { estado: cuerpoPut.estado, archivado: cuerpoPut.archivado ? 1 : 0 });
+      return resp(200, { mensaje: "Recordatorio actualizado correctamente." });
+    }
+    return original(url, op);
+  };
+  try {
+    const r = await sync();
+    assert.equal(r.estado, "sincronizado");
+  } finally { global.fetch = original; }
+  assert.equal(cuerpoPut.archivado, true); assert.equal(cuerpoPut.estado, "Hecho");
+  const [despues] = await recs.listarRecordatoriosLocales(U);
+  assert.equal(despues.archivado, 1); assert.equal(despues.estado, "Hecho");
+});
+
+prueba("tareas: crear sin conexión (color de su asignatura), archivar y eliminar; al sincronizar se envían POST, PUT y DELETE", async () => {
+  const a = servidor.sembrar(U, "A", 1);
+  const asigS = servidor.sembrarAsignatura(servidor.semestreDe(a.idAgenda).idSemestre, "Cálculo", { color: "#EB5757" });
+  await sync();
+  const tareas = require(path.join(BUILD, "models/repositories/tareasRepository.js"));
+  const [asigL] = await tareas.listarAsignaturasElegibles(U);
+  assert.equal(asigL.nombre, "Cálculo");
+  await assert.rejects(tareas.crearTareaLocal(U, { idAsignatura: 99999, nombre: "x", nota: null, fechaVencimiento: "2026-03-01", horaVencimiento: "09:00:00", prioridad: "Nula", estado: "Pendiente" }), /Asignatura no encontrada/);
+
+  const id = await tareas.crearTareaLocal(U, { idAsignatura: asigL.idAsignatura, nombre: "Tarea 1", nota: null, fechaVencimiento: "2026-03-01", horaVencimiento: "09:00:00", prioridad: "Alta", estado: "Pendiente" });
+  let [t] = await tareas.listarTareasLocales(U);
+  assert.equal(t.color, "#EB5757"); assert.equal(t.asignatura, "Cálculo"); assert.equal(t.archivado, 0);
+
+  const llamadas = []; const original = global.fetch;
+  let idTareaServidor = null;
+  // El servidor simulado guarda lo que recibe, como el real.
+  global.fetch = async (url, op = {}) => {
+    const u = String(url);
+    if (/\/asignaturas\/\d+\/tareas$/.test(u) && op.method === "POST") {
+      const cuerpo = JSON.parse(op.body); llamadas.push(["POST", u, cuerpo]);
+      const t = servidor.sembrarTarea(asigS.idAsignatura, cuerpo.nombre, cuerpo); idTareaServidor = t.idTarea;
+      return resp(201, { mensaje: "ok", tarea: { idTarea: t.idTarea } });
+    }
+    const m = /\/tareas\/(\d+)$/.exec(u);
+    if (m && (op.method === "PUT" || op.method === "DELETE")) {
+      const cuerpo = op.body && JSON.parse(op.body); llamadas.push([op.method, u, cuerpo]);
+      if (op.method === "PUT") Object.assign(servidor.tareas.find((x) => x.idTarea === Number(m[1])), cuerpo);
+      else servidor.tareas = servidor.tareas.filter((x) => x.idTarea !== Number(m[1]));
+      return resp(200, { mensaje: "ok" });
+    }
+    return original(url, op);
+  };
+  try {
+    // Crear + archivar antes de sincronizar: se fusiona en una sola creación con archivado=true.
+    await tareas.cambiarArchivadoTareaLocal(U, id, true);
+    assert.equal(await cola.contarOperacionesPendientes(U), 1);
+    await sync();
+    assert.equal(llamadas.length, 1);
+    assert.equal(llamadas[0][0], "POST"); assert.ok(llamadas[0][1].endsWith(`/asignaturas/${asigS.idAsignatura}/tareas`));
+    assert.equal(llamadas[0][2].archivado, true); assert.equal(llamadas[0][2].estado, "Pendiente");
+    assert.equal((await tareas.obtenerTareaPorId(id)).idServidor, idTareaServidor);
+
+    // Desarchivar y marcar hecha ya sincronizada: PUT.
+    await tareas.cambiarArchivadoTareaLocal(U, id, false);
+    await tareas.cambiarEstadoTareaLocal(U, id, "Hecho");
+    await sync();
+    const put = llamadas.find((l) => l[0] === "PUT");
+    assert.ok(put[1].endsWith(`/tareas/${idTareaServidor}`)); assert.equal(put[2].archivado, false); assert.equal(put[2].estado, "Hecho");
+
+    await tareas.eliminarTareaLocal(U, id);
+    assert.equal((await tareas.listarTareasLocales(U)).length, 0, "se oculta de inmediato");
+    await sync();
+    assert.ok(llamadas.some((l) => l[0] === "DELETE" && l[1].endsWith(`/tareas/${idTareaServidor}`)));
+    assert.equal(await tareas.obtenerTareaPorId(id), null, "se borra al confirmar el servidor");
+  } finally { global.fetch = original; }
+});
+
+prueba("tareas: una tarea creada en una asignatura aún no sincronizada espera (no se envía ni se pierde)", async () => {
+  servidor.sembrar(U, "A", 1); await sync();
+  const tareas = require(path.join(BUILD, "models/repositories/tareasRepository.js"));
+  servidor.modo = "offline";
+  const sem = await (await obtenerBaseDatos()).getFirstAsync("SELECT idSemestre FROM semestre LIMIT 1");
+  const asigL = await asig.crearAsignaturaLocal(U, sem.idSemestre, { nombre: "Nueva", color: "#6035E8" });
+  const id = await tareas.crearTareaLocal(U, { idAsignatura: asigL.idAsignatura, nombre: "T", nota: null, fechaVencimiento: "2026-03-01", horaVencimiento: "09:00:00", prioridad: "Nula", estado: "Pendiente" });
+  assert.equal(await cola.contarOperacionesPendientes(U), 2);
+  assert.equal((await tareas.listarTareasLocales(U)).length, 1);
+  assert.equal(await tareas.obtenerAsignaturaServidorDeTarea(id), null);
+  servidor.modo = "online";
+});
+
+prueba("exámenes: se listan con color de su asignatura; archivar y editar envían PUT con tipo y archivado; eliminar envía DELETE", async () => {
+  const a = servidor.sembrar(U, "A", 1);
+  const asigS = servidor.sembrarAsignatura(servidor.semestreDe(a.idAgenda).idSemestre, "Física", { color: "#27AE60" });
+  const exS = servidor.sembrarExamen(asigS.idAsignatura, "Parcial 1", { tipo: "Oral" });
+  await sync();
+  const ex = require(path.join(BUILD, "models/repositories/examenesRepository.js"));
+  let [e] = await ex.listarExamenesLocales(U);
+  assert.equal(e.color, "#27AE60"); assert.equal(e.tipo, "Oral"); assert.equal(e.asignatura, "Física");
+
+  const llamadas = []; const original = global.fetch;
+  global.fetch = async (url, op = {}) => {
+    const u = String(url);
+    const m = /\/examenes\/(\d+)$/.exec(u);
+    if (m && (op.method === "PUT" || op.method === "DELETE")) {
+      const cuerpo = op.body && JSON.parse(op.body); llamadas.push([op.method, u, cuerpo]);
+      if (op.method === "PUT") Object.assign(servidor.examenes.find((x) => x.idExamen === Number(m[1])), cuerpo);
+      else servidor.examenes = servidor.examenes.filter((x) => x.idExamen !== Number(m[1]));
+      return resp(200, { mensaje: "ok" });
+    }
+    return original(url, op);
+  };
+  try {
+    await ex.cambiarArchivadoExamenLocal(U, e.idExamen, true);
+    await sync();
+    assert.equal(llamadas[0][0], "PUT"); assert.ok(llamadas[0][1].endsWith(`/examenes/${exS.idExamen}`));
+    assert.equal(llamadas[0][2].archivado, true); assert.equal(llamadas[0][2].tipo, "Oral");
+    await ex.eliminarExamenLocal(U, e.idExamen);
+    await sync();
+    assert.equal(llamadas[1][0], "DELETE");
+    assert.equal(await ex.obtenerExamenPorId(e.idExamen), null);
+  } finally { global.fetch = original; }
+});
+
 prueba("migración 3: las operaciones que ya estaban en la cola se conservan con entidad y acción", async () => {
   const d = new BaseSqlite(":memory:");
   d.exec(migraciones[1]); d.exec(migraciones[2]);

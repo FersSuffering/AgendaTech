@@ -59,6 +59,12 @@ app.use("/api/asignaturas", require("./routes/asignaturasRoutes"));
 // Rutas de recordatorios
 app.use("/api/recordatorios", require("./routes/recordatoriosRoutes"));
 
+// Rutas de tareas
+app.use("/api/tareas", require("./routes/tareasRoutes"));
+
+// Rutas de exámenes
+app.use("/api/examenes", require("./routes/examenesRoutes"));
+
 // Ruta inexistente
 app.use((req, res) => {
     res.status(404).json({
@@ -99,6 +105,8 @@ const iniciarServidor = async () => {
 
         app.listen(PORT, "0.0.0.0", () => {
             console.log(`Servidor AgendaTech activo en puerto ${PORT}`);
+            console.log("Rutas de recordatorios: POST /api/agendas/:id/recordatorios, PUT|DELETE /api/recordatorios/:id");
+            console.log("Rutas de tareas: POST /api/asignaturas/:id/tareas, PUT|DELETE /api/tareas/:id; exámenes: PUT|DELETE /api/examenes/:id");
         });
 
     } catch (error) {

@@ -41,6 +41,11 @@ interface EsquemaTabla<T> {
   columnas: readonly string[];
   /** Si la tabla exige nombre único dentro del padre (índice parcial). */
   nombreUnico: boolean;
+  /**
+   * Columnas que, si el servidor no las envía (versión anterior del servidor),
+   * conservan su valor local en lugar de reiniciarse, con su valor inicial.
+   */
+  conservarSiFalta?: Readonly<Record<string, number>>;
   /** Valores de las columnas de datos de un registro remoto. */
   valores: (fila: T) => unknown[];
 }
@@ -105,13 +110,14 @@ const esquemaTarea: EsquemaTabla<Tarea> = {
     "nota",
   ],
   nombreUnico: false,
+  conservarSiFalta: { archivado: 0 },
   valores: (f) => [
     f.nombre,
     f.fechaVencimiento,
     f.horaVencimiento,
     f.prioridad,
     f.estado,
-    aEntero(f.archivado),
+    f.archivado === undefined ? undefined : aEntero(f.archivado),
     f.nota,
   ],
 };
@@ -131,6 +137,7 @@ const esquemaExamen: EsquemaTabla<Examen> = {
     "nota",
   ],
   nombreUnico: false,
+  conservarSiFalta: { archivado: 0 },
   valores: (f) => [
     f.nombre,
     f.tipo,
@@ -138,7 +145,7 @@ const esquemaExamen: EsquemaTabla<Examen> = {
     f.horaVencimiento,
     f.prioridad,
     f.estado,
-    aEntero(f.archivado),
+    f.archivado === undefined ? undefined : aEntero(f.archivado),
     f.nota,
   ],
 };
@@ -159,6 +166,7 @@ const esquemaRecordatorio: EsquemaTabla<Recordatorio> = {
     "nota",
   ],
   nombreUnico: false,
+  conservarSiFalta: { archivado: 0 },
   valores: (f) => [
     f.nombre,
     f.color,
@@ -167,7 +175,7 @@ const esquemaRecordatorio: EsquemaTabla<Recordatorio> = {
     f.horaVencimiento,
     f.prioridad,
     f.estado,
-    aEntero(f.archivado),
+    f.archivado === undefined ? undefined : aEntero(f.archivado),
     f.nota,
   ],
 };
@@ -258,9 +266,20 @@ const sincronizarTabla = async <T extends object>(
   // 4. Actualizar los existentes e insertar los nuevos.
   const resultado = new Map<number, number>();
 
-  const asignaciones = columnas.map((columna) => `${columna} = ?`).join(", ");
+  const conservar = esquema.conservarSiFalta ?? {};
+  const asignaciones = columnas
+    .map((columna) =>
+      columna in conservar
+        ? `${columna} = COALESCE(?, ${columna})`
+        : `${columna} = ?`,
+    )
+    .join(", ");
   const nombresColumnas = columnas.join(", ");
-  const marcasColumnas = columnas.map(() => "?").join(", ");
+  const marcasColumnas = columnas
+    .map((columna) =>
+      columna in conservar ? `COALESCE(?, ${conservar[columna]})` : "?",
+    )
+    .join(", ");
 
   for (const remoto of remotos) {
     const idRemoto = campo(remoto, columnaId) as number;

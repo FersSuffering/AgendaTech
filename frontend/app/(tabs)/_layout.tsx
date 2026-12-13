@@ -1,9 +1,3 @@
-/**
- * Layout de las pestañas principales.
- * Define la barra de navegación inferior (UI Kitten) con las pestañas
- * Inicio, Agenda, Horario y Ajustes, en ese orden. Si no hay sesión, redirige
- * al inicio de sesión.
- */
 import { BottomNavigation, BottomNavigationTab, Text } from "@ui-kitten/components";
 import { Redirect, Tabs, useRouter } from "expo-router";
 import { useState } from "react";
@@ -76,13 +70,16 @@ export default function TabsLayout() {
                 onPress={() => {
                   setMenuAgregar(false);
                   if (nombre === "Recordatorio") router.push("/recordatorios/crear");
+                  else if (nombre === "Tarea") router.push("/tareas/crear");
                 }}
               >
                 <View style={styles.circuloIcono}>
                   <Icono fill={Color.primary} style={styles.iconoOpcion} />
                 </View>
                 <Text style={styles.textoOpcion}>{nombre}</Text>
-                {nombre !== "Recordatorio" && <Text style={styles.proximamente}>Próximamente</Text>}
+                {nombre !== "Recordatorio" && nombre !== "Tarea" && (
+                  <Text style={styles.proximamente}>Próximamente</Text>
+                )}
               </Pressable>
             ))}
           </Pressable>

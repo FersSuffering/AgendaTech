@@ -1,12 +1,13 @@
 /**
- * Vista de la pestaña "Agenda": lista los recordatorios de la agenda activa
- * agrupados por fecha. La lógica vive en `useAgendaTabViewModel`.
+ * Vista de la pestaña "Agenda": lista los recordatorios, tareas y exámenes de la
+ * agenda activa agrupados por fecha. La lógica vive en `useAgendaTabViewModel`.
  */
 import { Text } from "@ui-kitten/components";
 import { SafeAreaView, ScrollView, StyleSheet, View } from "react-native";
 import FiltroEstados from "@/components/agendas/filtroEstados";
-import TarjetaRecordatorio from "@/components/agendas/tarjetaRecordatorio";
+import TarjetaElemento from "@/components/agendas/tarjetaElemento";
 import { Color } from "@/constants/theme";
+import { claveElemento } from "@/models/elementoAgenda";
 import { formatearFecha } from "@/utils/fechas";
 import { useAgendaTabViewModel } from "@/viewModels/agendas/useAgendaTabViewModel";
 
@@ -24,12 +25,12 @@ export default function AgendaView() {
 
         {!cargando && total === 0 && (
           <Text style={styles.vacio}>
-            Aún no tienes recordatorios. Usa el botón + para crear uno.
+            Aún no tienes elementos en tu agenda. Usa el botón + para crear uno.
           </Text>
         )}
 
         {!cargando && total > 0 && visibles === 0 && (
-          <Text style={styles.vacio}>No hay recordatorios con este estado.</Text>
+          <Text style={styles.vacio}>No hay elementos con este estado.</Text>
         )}
 
         {grupos.map((grupo) => (
@@ -37,10 +38,10 @@ export default function AgendaView() {
             <Text style={styles.fecha}>
               {grupo.fecha === hoy ? "Hoy · " : ""}{formatearFecha(grupo.fecha)}
             </Text>
-            {grupo.recordatorios.map((r) => (
-              <TarjetaRecordatorio
-                key={r.idRecordatorio}
-                recordatorio={r}
+            {grupo.elementos.map((e) => (
+              <TarjetaElemento
+                key={claveElemento(e)}
+                elemento={e}
                 onEditar={editar}
                 onCambiarEstado={cambiarEstado}
                 onCambiarArchivado={cambiarArchivado}

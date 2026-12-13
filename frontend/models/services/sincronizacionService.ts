@@ -56,6 +56,18 @@ import {
   obtenerAgendaServidorDeRecordatorio,
   obtenerRecordatorioPorId,
 } from "@/models/repositories/recordatoriosRepository";
+import {
+  eliminarTareaDefinitivamente,
+  asignarIdServidorTarea,
+  obtenerAsignaturaServidorDeTarea,
+  obtenerTareaPorId,
+  restaurarTareaEliminada,
+} from "@/models/repositories/tareasRepository";
+import {
+  eliminarExamenDefinitivamente,
+  obtenerExamenPorId,
+  restaurarExamenEliminado,
+} from "@/models/repositories/examenesRepository";
 import { reconciliarJerarquia } from "@/models/repositories/jerarquiaRepository";
 import type { AgendaCompleta } from "@/models/jerarquia";
 import { normalizarNombre } from "@/utils/texto";
@@ -75,6 +87,8 @@ import {
 } from "./asignaturasService";
 import { esErrorApi, esErrorDeRed, ErrorApi } from "./errorApi";
 import { editarRecordatorio, eliminarRecordatorio } from "./recordatoriosService";
+import { crearTarea, editarTarea, eliminarTarea } from "./tareasService";
+import { editarExamen, eliminarExamen } from "./examenesService";
 import {
   crearSemestre,
   editarSemestre,
@@ -510,12 +524,149 @@ const manejadorRecordatorio: ManejadorEntidad = {
     operacion.accion === "eliminar" && error.estado === 404,
 };
 
-/** Manejadores disponibles. Las demás entidades se agregan en etapas posteriores. */
+/** Datos de una tarea o un examen locales en la forma que acepta el servidor. */
+const datosElementoParaServidor = (t: {
+  nombre: string; fechaVencimiento: string; horaVencimiento: string;
+  prioridad: string; estado: string; archivado: boolean | number; nota: string | null;
+}) => ({
+  nombre: t.nombre,
+  fechaVencimiento: t.fechaVencimiento,
+  horaVencimiento: t.horaVencimiento,
+  prioridad: t.prioridad,
+  estado: t.estado,
+  archivado: !!t.archivado,
+  nota: t.nota,
+});
+
+/** Manejador de las tareas. Lee el estado local al enviar. */
+const manejadorTarea: ManejadorEntidad = {
+  enviar: async (operacion) => {
+    const tarea = await obtenerTareaPorId(operacion.idLocal);
+    if (!tarea) return;
+
+    switch (operacion.accion) {
+      case "crear": {
+        if (tarea.eliminada) return;
+        if (tarea.idServidor != null) return;
+
+        const idAsignaturaServidor = await obtenerAsignaturaServidorDeTarea(operacion.idLocal);
+        if (idAsignaturaServidor == null) {
+          throw new Error("La asignatura de la tarea todavía no está sincronizada.");
+        }
+
+        const respuesta = await conRutaDisponible(() =>
+          crearTarea(idAsignaturaServidor, datosElementoParaServidor(tarea)),
+        );
+        const idServidor = respuesta?.tarea?.idTarea;
+        if (typeof idServidor !== "number") {
+          throw new TypeError("Respuesta inválida del servidor al crear la tarea.");
+        }
+        await asignarIdServidorTarea(operacion.idLocal, idServidor);
+        return;
+      }
+
+      case "editar": {
+        if (tarea.eliminada || tarea.idServidor == null) return;
+        const idServidor = tarea.idServidor;
+        await conRutaDisponible(() =>
+          editarTarea(idServidor, datosElementoParaServidor(tarea)),
+        );
+        return;
+      }
+
+      case "eliminar": {
+        if (tarea.idServidor == null) return;
+        const idServidor = tarea.idServidor;
+        await conRutaDisponible(() => eliminarTarea(idServidor));
+        await eliminarTareaDefinitivamente(tarea.idTarea);
+        return;
+      }
+
+      case "seleccionar":
+        return;
+    }
+  },
+
+  deshacerRechazo: async (operacion, error) => {
+    switch (operacion.accion) {
+      case "crear":
+        await eliminarTareaDefinitivamente(operacion.idLocal);
+        break;
+
+      case "eliminar":
+        if (error.estado === 404) {
+          await eliminarTareaDefinitivamente(operacion.idLocal);
+        } else {
+          await restaurarTareaEliminada(operacion.idLocal);
+        }
+        break;
+
+      default:
+        // Editar: la descarga posterior del servidor corrige el estado.
+        break;
+    }
+  },
+
+  // Una eliminación que dio 404 se cumplió: no hay nada que informar.
+  rechazoCumplido: (operacion, error) =>
+    operacion.accion === "eliminar" && error.estado === 404,
+};
+
+/**
+ * Manejador de los exámenes. Todavía no se crean desde la app: solo se editan
+ * y eliminan los que ya existen en el servidor.
+ */
+const manejadorExamen: ManejadorEntidad = {
+  enviar: async (operacion) => {
+    const examen = await obtenerExamenPorId(operacion.idLocal);
+    if (!examen) return;
+
+    switch (operacion.accion) {
+      case "editar": {
+        if (examen.eliminada || examen.idServidor == null) return;
+        const idServidor = examen.idServidor;
+        await conRutaDisponible(() =>
+          editarExamen(idServidor, { ...datosElementoParaServidor(examen), tipo: examen.tipo }),
+        );
+        return;
+      }
+
+      case "eliminar": {
+        if (examen.idServidor == null) return;
+        const idServidor = examen.idServidor;
+        await conRutaDisponible(() => eliminarExamen(idServidor));
+        await eliminarExamenDefinitivamente(examen.idExamen);
+        return;
+      }
+
+      default:
+        // "crear" y "seleccionar" no existen para exámenes.
+        return;
+    }
+  },
+
+  deshacerRechazo: async (operacion, error) => {
+    if (operacion.accion !== "eliminar") return;
+
+    if (error.estado === 404) {
+      await eliminarExamenDefinitivamente(operacion.idLocal);
+    } else {
+      await restaurarExamenEliminado(operacion.idLocal);
+    }
+  },
+
+  rechazoCumplido: (operacion, error) =>
+    operacion.accion === "eliminar" && error.estado === 404,
+};
+
+/** Manejadores disponibles. Las clases se agregan en una etapa posterior. */
 const manejadores: Partial<Record<Entidad, ManejadorEntidad>> = {
   agenda: manejadorAgenda,
   semestre: manejadorSemestre,
   asignatura: manejadorAsignatura,
   recordatorio: manejadorRecordatorio,
+  tarea: manejadorTarea,
+  examen: manejadorExamen,
 };
 
 /**

@@ -1,9 +1,19 @@
 import { CheckBox, Icon, Text } from "@ui-kitten/components";
 import { useRef } from "react";
 import { Alert, Animated, PanResponder, Pressable, StyleSheet, View } from "react-native";
-import { FlagIcon, RepeatIcon } from "@/components/iconosFormulario";
+import {
+  BellIcon, ExamIcon, FlagIcon, RepeatIcon, TaskIcon,
+} from "@/components/iconosFormulario";
 import { Color } from "@/constants/theme";
-import type { Estado, Prioridad, Recordatorio } from "@/models/jerarquia";
+import type { ElementoAgenda, TipoElemento } from "@/models/elementoAgenda";
+import type { Estado, Prioridad } from "@/models/jerarquia";
+
+/** Mismos iconos que el menú "Agregar". */
+const ICONO_TIPO: Record<TipoElemento, typeof BellIcon> = {
+  Recordatorio: BellIcon,
+  Tarea: TaskIcon,
+  Examen: ExamIcon,
+};
 
 /** Desplazamiento (px) a partir del cual el gesto se confirma. */
 const UMBRAL = 90;
@@ -26,37 +36,37 @@ const formatoHora = (hora: string) => {
 };
 
 interface Props {
-  recordatorio: Recordatorio;
-  onEditar: (id: number) => void;
-  onCambiarEstado: (id: number, estado: Estado) => void;
-  onCambiarArchivado: (id: number, archivado: boolean) => void | Promise<void>;
-  onEliminar: (id: number) => void | Promise<void>;
+  elemento: ElementoAgenda;
+  onEditar: (elemento: ElementoAgenda) => void;
+  onCambiarEstado: (elemento: ElementoAgenda, estado: Estado) => void;
+  onCambiarArchivado: (elemento: ElementoAgenda, archivado: boolean) => void | Promise<void>;
+  onEliminar: (elemento: ElementoAgenda) => void | Promise<void>;
 }
 
 /**
- * Tarjeta de recordatorio con:
+ * Tarjeta de un elemento de la agenda (recordatorio, tarea o examen) con:
  * - checkbox: marca Hecho / Pendiente,
  * - toque: abre la edición,
  * - deslizar a la derecha: archiva (o desarchiva si ya estaba archivado),
  * - deslizar a la izquierda: elimina (pide confirmación).
- * Un recordatorio archivado conserva su estado real (Pendiente / Hecho) pero su
+ * Un elemento archivado conserva su estado real (Pendiente / Hecho) pero su
  * checkbox queda deshabilitado hasta que se desarchive.
  * El botón de cada acción solo aparece mientras se desliza.
  */
-export default function TarjetaRecordatorio({
-  recordatorio, onEditar, onCambiarEstado, onCambiarArchivado, onEliminar,
+export default function TarjetaElemento({
+  elemento, onEditar, onCambiarEstado, onCambiarArchivado, onEliminar,
 }: Props) {
   const desplazamiento = useRef(new Animated.Value(0)).current;
   // El PanResponder se crea una sola vez: lee siempre las props más recientes.
-  const propsRef = useRef({ recordatorio, onCambiarArchivado, onEliminar });
-  propsRef.current = { recordatorio, onCambiarArchivado, onEliminar };
+  const propsRef = useRef({ elemento, onCambiarArchivado, onEliminar });
+  propsRef.current = { elemento, onCambiarArchivado, onEliminar };
 
   const volver = () =>
     Animated.spring(desplazamiento, { toValue: 0, useNativeDriver: true }).start();
 
   /**
    * Saca la tarjeta de la pantalla, ejecuta la acción y, al terminar, la deja
-   * en su sitio. Así, si el recordatorio sigue en la lista (p. ej. en "Todos")
+   * en su sitio. Así, si el elemento sigue en la lista (p. ej. en "Todos")
    * no queda desplazado con el botón de la acción a la vista; si ya no se
    * muestra, el componente se desmonta y todo desaparece con él.
    */
@@ -73,21 +83,21 @@ export default function TarjetaRecordatorio({
         Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
       onPanResponderMove: (_e, g) => desplazamiento.setValue(g.dx),
       onPanResponderRelease: (_e, g) => {
-        const { recordatorio: r, onCambiarArchivado: archivar, onEliminar: eliminar } = propsRef.current;
+        const { elemento: r, onCambiarArchivado: archivar, onEliminar: eliminar } = propsRef.current;
         if (g.dx >= UMBRAL) {
           // Alterna: archiva si no lo estaba, desarchiva si ya lo estaba.
-          salir(500, () => archivar(r.idRecordatorio, !r.archivado));
+          salir(500, () => archivar(r, !r.archivado));
         } else if (g.dx <= -UMBRAL) {
           volver();
           Alert.alert(
-            "Eliminar recordatorio",
+            `Eliminar ${r.tipo.toLowerCase()}`,
             `¿Eliminar "${r.nombre}"?`,
             [
               { text: "Cancelar", style: "cancel" },
               {
                 text: "Eliminar",
                 style: "destructive",
-                onPress: () => salir(-500, () => eliminar(r.idRecordatorio)),
+                onPress: () => salir(-500, () => eliminar(r)),
               },
             ],
           );
@@ -99,8 +109,9 @@ export default function TarjetaRecordatorio({
     }),
   ).current;
 
-  const hecho = recordatorio.estado === "Hecho";
-  const archivado = !!recordatorio.archivado;
+  const hecho = elemento.estado === "Hecho";
+  const archivado = elemento.archivado;
+  const IconoTipo = ICONO_TIPO[elemento.tipo];
 
   // Cada botón es invisible en reposo y aparece al deslizar hacia su lado.
   const opacidadArchivar = desplazamiento.interpolate({
@@ -134,41 +145,47 @@ export default function TarjetaRecordatorio({
         style={{ transform: [{ translateX: desplazamiento }] }}
         {...panResponder.panHandlers}
       >
-        <Pressable style={[styles.tarjeta, archivado && styles.tarjetaArchivada]} onPress={() => onEditar(recordatorio.idRecordatorio)}>
-          <View style={[styles.franja, { backgroundColor: recordatorio.color }]} />
+        <Pressable style={[styles.tarjeta, archivado && styles.tarjetaArchivada]} onPress={() => onEditar(elemento)}>
+          <View style={[styles.franja, { backgroundColor: elemento.color }]} />
 
           <CheckBox
             checked={hecho}
             disabled={archivado}
             status="primary"
             onChange={(marcado) =>
-              onCambiarEstado(recordatorio.idRecordatorio, marcado ? "Hecho" : "Pendiente")
+              onCambiarEstado(elemento, marcado ? "Hecho" : "Pendiente")
             }
           />
 
           <View style={styles.informacion}>
             <Text style={[styles.nombre, hecho && styles.tachado]} numberOfLines={2}>
-              {recordatorio.nombre}
+              {elemento.nombre}
             </Text>
-            {!!recordatorio.nota && (
-              <Text style={styles.nota} numberOfLines={2}>{recordatorio.nota}</Text>
+            {!!elemento.nota && (
+              <Text style={styles.nota} numberOfLines={2}>{elemento.nota}</Text>
             )}
             <View style={styles.meta}>
-              <Text style={styles.hora}>{formatoHora(recordatorio.horaVencimiento)}</Text>
-              {recordatorio.repeticion !== "Nula" && (
+              <Text style={styles.hora}>{formatoHora(elemento.hora)}</Text>
+              {!!elemento.repeticion && elemento.repeticion !== "Nula" && (
                 <View style={styles.dato}>
                   <RepeatIcon fill={Color.secondaryText} style={styles.iconoMeta} />
-                  <Text style={styles.textoMeta}>{recordatorio.repeticion}</Text>
+                  <Text style={styles.textoMeta}>{elemento.repeticion}</Text>
                 </View>
               )}
-              {recordatorio.prioridad !== "Nula" && (
+              {elemento.prioridad !== "Nula" && (
                 <View style={styles.dato}>
-                  <FlagIcon fill={COLOR_PRIORIDAD[recordatorio.prioridad]} style={styles.iconoMeta} />
-                  <Text style={styles.textoMeta}>{recordatorio.prioridad}</Text>
+                  <FlagIcon fill={COLOR_PRIORIDAD[elemento.prioridad]} style={styles.iconoMeta} />
+                  <Text style={styles.textoMeta}>{elemento.prioridad}</Text>
                 </View>
               )}
             </View>
+            {!!elemento.asignatura && (
+              <Text style={styles.textoMeta} numberOfLines={1}>{elemento.asignatura}</Text>
+            )}
           </View>
+
+          {/* Icono del tipo (el mismo del menú "Agregar") en el color del elemento */}
+          <IconoTipo fill={elemento.color} style={styles.iconoTipo} />
         </Pressable>
       </Animated.View>
     </View>
@@ -202,5 +219,6 @@ const styles = StyleSheet.create({
   hora: { color: Color.secondaryText, fontSize: 13, fontWeight: "700" },
   dato: { flexDirection: "row", alignItems: "center", gap: 4 },
   iconoMeta: { width: 14, height: 14 },
+  iconoTipo: { width: 24, height: 24 },
   textoMeta: { color: Color.secondaryText, fontSize: 12 },
 });
