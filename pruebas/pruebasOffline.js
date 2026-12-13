@@ -845,6 +845,44 @@ prueba("exámenes: crear sin conexión (tipo y color de su asignatura) y sincron
   } finally { global.fetch = original; }
 });
 
+prueba("clases: crear sin conexión (días en orden de semana, color de su asignatura), validar y sincronizar con POST", async () => {
+  const a = servidor.sembrar(U, "A", 1);
+  const asigS = servidor.sembrarAsignatura(servidor.semestreDe(a.idAgenda).idSemestre, "Álgebra", { color: "#E83E8C" });
+  await sync();
+  const tareas = require(path.join(BUILD, "models/repositories/tareasRepository.js"));
+  const cl = require(path.join(BUILD, "models/repositories/clasesRepository.js"));
+  const [asigL] = await tareas.listarAsignaturasElegibles(U);
+  const base = { idAsignatura: asigL.idAsignatura, dias: ["Miercoles", "Lunes", "Lunes"], horaInicio: "07:00:00", horaFin: "08:30:00", repeticion: "Semanal", fechaBase: "2026-03-02", aula: " B-12 ", nota: null };
+
+  await assert.rejects(cl.crearClaseLocal(U, { ...base, dias: [] }), /al menos un día/);
+  await assert.rejects(cl.crearClaseLocal(U, { ...base, horaFin: "07:00:00" }), /posterior/);
+  await assert.rejects(cl.crearClaseLocal(U, { ...base, idAsignatura: 99999 }), /Asignatura no encontrada/);
+  assert.equal(await cola.contarOperacionesPendientes(U), 0, "los rechazos no dejan nada en la cola");
+
+  const id = await cl.crearClaseLocal(U, base);
+  const [c] = await cl.listarClasesLocales(U);
+  assert.equal(c.dias, "Lunes,Miercoles"); assert.equal(c.aula, "B-12"); assert.equal(c.color, "#E83E8C"); assert.equal(c.asignatura, "Álgebra");
+
+  const llamadas = []; const original = global.fetch;
+  global.fetch = async (url, op = {}) => {
+    if (/\/asignaturas\/\d+\/clases$/.test(String(url)) && op.method === "POST") {
+      const cuerpo = JSON.parse(op.body); llamadas.push([String(url), cuerpo]);
+      const x = servidor.sembrarClase(asigS.idAsignatura, cuerpo);
+      return resp(201, { mensaje: "ok", clase: { idClase: x.idClase } });
+    }
+    return original(url, op);
+  };
+  try {
+    const r = await sync();
+    assert.equal(r.estado, "sincronizado"); assert.equal(r.rechazadas.length, 0);
+    assert.equal(llamadas.length, 1);
+    assert.ok(llamadas[0][0].endsWith(`/asignaturas/${asigS.idAsignatura}/clases`));
+    assert.equal(llamadas[0][1].dias, "Lunes,Miercoles"); assert.equal(llamadas[0][1].horaFin, "08:30:00");
+    assert.ok((await cl.obtenerClasePorId(id)).idServidor != null);
+    assert.equal((await cl.listarClasesLocales(U)).length, 1, "tras la descarga sigue una sola clase");
+  } finally { global.fetch = original; }
+});
+
 prueba("migración 3: las operaciones que ya estaban en la cola se conservan con entidad y acción", async () => {
   const d = new BaseSqlite(":memory:");
   d.exec(migraciones[1]); d.exec(migraciones[2]);

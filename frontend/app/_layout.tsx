@@ -36,6 +36,10 @@ export default function RootLayout() {
                 options={{ presentation: "modal", animation: "slide_from_bottom" }}
               />
               <Stack.Screen
+                name="clases/crear"
+                options={{ presentation: "modal", animation: "slide_from_bottom" }}
+              />
+              <Stack.Screen
                 name="examenes/crear"
                 options={{ presentation: "modal", animation: "slide_from_bottom" }}
               />

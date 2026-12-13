@@ -70,6 +70,12 @@ import {
   obtenerExamenPorId,
   restaurarExamenEliminado,
 } from "@/models/repositories/examenesRepository";
+import {
+  asignarIdServidorClase,
+  eliminarClaseDefinitivamente,
+  obtenerAsignaturaServidorDeClase,
+  obtenerClasePorId,
+} from "@/models/repositories/clasesRepository";
 import { reconciliarJerarquia } from "@/models/repositories/jerarquiaRepository";
 import type { AgendaCompleta } from "@/models/jerarquia";
 import { normalizarNombre } from "@/utils/texto";
@@ -90,6 +96,7 @@ import {
 import { esErrorApi, esErrorDeRed, ErrorApi } from "./errorApi";
 import { editarRecordatorio, eliminarRecordatorio } from "./recordatoriosService";
 import { crearTarea, editarTarea, eliminarTarea } from "./tareasService";
+import { crearClase } from "./clasesService";
 import { crearExamen, editarExamen, eliminarExamen } from "./examenesService";
 import {
   crearSemestre,
@@ -687,7 +694,49 @@ const manejadorExamen: ManejadorEntidad = {
     operacion.accion === "eliminar" && error.estado === 404,
 };
 
-/** Manejadores disponibles. Las clases se agregan en una etapa posterior. */
+/**
+ * Manejador de las clases. Por ahora solo se crean (listar, editar y eliminar
+ * llegan después): cualquier otra acción no hace nada.
+ */
+const manejadorClase: ManejadorEntidad = {
+  enviar: async (operacion) => {
+    if (operacion.accion !== "crear") return;
+
+    const clase = await obtenerClasePorId(operacion.idLocal);
+    if (!clase || clase.eliminada || clase.idServidor != null) return;
+
+    const idAsignaturaServidor = await obtenerAsignaturaServidorDeClase(operacion.idLocal);
+    if (idAsignaturaServidor == null) {
+      throw new Error("La asignatura de la clase todavía no está sincronizada.");
+    }
+
+    const respuesta = await conRutaDisponible(() =>
+      crearClase(idAsignaturaServidor, {
+        dias: clase.dias,
+        horaInicio: clase.horaInicio,
+        horaFin: clase.horaFin,
+        repeticion: clase.repeticion,
+        fechaBase: clase.fechaBase,
+        aula: clase.aula,
+        nota: clase.nota,
+      }),
+    );
+    const idServidor = respuesta?.clase?.idClase;
+    if (typeof idServidor !== "number") {
+      throw new TypeError("Respuesta inválida del servidor al crear la clase.");
+    }
+    await asignarIdServidorClase(operacion.idLocal, idServidor);
+  },
+
+  deshacerRechazo: async (operacion) => {
+    // Si el servidor rechaza la creación, la clase local se descarta.
+    if (operacion.accion === "crear") await eliminarClaseDefinitivamente(operacion.idLocal);
+  },
+
+  rechazoCumplido: () => false,
+};
+
+/** Manejadores disponibles. */
 const manejadores: Partial<Record<Entidad, ManejadorEntidad>> = {
   agenda: manejadorAgenda,
   semestre: manejadorSemestre,
@@ -695,6 +744,7 @@ const manejadores: Partial<Record<Entidad, ManejadorEntidad>> = {
   recordatorio: manejadorRecordatorio,
   tarea: manejadorTarea,
   examen: manejadorExamen,
+  clase: manejadorClase,
 };
 
 /**

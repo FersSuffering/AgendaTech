@@ -106,7 +106,7 @@ const iniciarServidor = async () => {
         app.listen(PORT, "0.0.0.0", () => {
             console.log(`Servidor AgendaTech activo en puerto ${PORT}`);
             console.log("Rutas de recordatorios: POST /api/agendas/:id/recordatorios, PUT|DELETE /api/recordatorios/:id");
-            console.log("Rutas de tareas: POST /api/asignaturas/:id/tareas|examenes, PUT|DELETE /api/tareas/:id y /api/examenes/:id");
+            console.log("Rutas de tareas: POST /api/asignaturas/:id/tareas|examenes|clases, PUT|DELETE /api/tareas/:id y /api/examenes/:id");
         });
 
     } catch (error) {

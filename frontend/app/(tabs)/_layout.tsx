@@ -72,15 +72,13 @@ export default function TabsLayout() {
                   if (nombre === "Recordatorio") router.push("/recordatorios/crear");
                   else if (nombre === "Tarea") router.push("/tareas/crear");
                   else if (nombre === "Examen") router.push("/examenes/crear");
+                  else if (nombre === "Clase") router.push("/clases/crear");
                 }}
               >
                 <View style={styles.circuloIcono}>
                   <Icono fill={Color.primary} style={styles.iconoOpcion} />
                 </View>
                 <Text style={styles.textoOpcion}>{nombre}</Text>
-                {nombre === "Clase" && (
-                  <Text style={styles.proximamente}>Próximamente</Text>
-                )}
               </Pressable>
             ))}
           </Pressable>
@@ -116,5 +114,4 @@ const styles = StyleSheet.create({
   },
   iconoOpcion: { width: 20, height: 20 },
   textoOpcion: { flex: 1, color: Color.text, fontSize: 16, fontWeight: "600" },
-  proximamente: { color: Color.secondaryText, fontSize: 12 },
 });

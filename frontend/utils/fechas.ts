@@ -92,3 +92,15 @@ export const formatearFecha = (texto: string): string => {
 
   return `${dia}/${mes}/${fecha.getFullYear()}`;
 };
+
+/**
+ * Convierte una hora `HH:MM:SS` al formato de 12 horas (`01:05 PM`).
+ *
+ * @param hora - Texto con formato `HH:MM` o `HH:MM:SS`.
+ */
+export const formatearHora = (hora: string): string => {
+  const [h, m] = hora.split(":").map(Number);
+  const sufijo = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${sufijo}`;
+};
