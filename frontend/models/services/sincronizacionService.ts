@@ -75,6 +75,7 @@ import {
   eliminarClaseDefinitivamente,
   obtenerAsignaturaServidorDeClase,
   obtenerClasePorId,
+  restaurarClaseEliminada,
 } from "@/models/repositories/clasesRepository";
 import { reconciliarJerarquia } from "@/models/repositories/jerarquiaRepository";
 import type { AgendaCompleta } from "@/models/jerarquia";
@@ -96,7 +97,7 @@ import {
 import { esErrorApi, esErrorDeRed, ErrorApi } from "./errorApi";
 import { editarRecordatorio, eliminarRecordatorio } from "./recordatoriosService";
 import { crearTarea, editarTarea, eliminarTarea } from "./tareasService";
-import { crearClase } from "./clasesService";
+import { crearClase, editarClase, eliminarClase } from "./clasesService";
 import { crearExamen, editarExamen, eliminarExamen } from "./examenesService";
 import {
   crearSemestre,
@@ -697,46 +698,83 @@ const manejadorExamen: ManejadorEntidad = {
     operacion.accion === "eliminar" && error.estado === 404,
 };
 
-/**
- * Manejador de las clases. Por ahora solo se crean (listar, editar y eliminar
- * llegan después): cualquier otra acción no hace nada.
- */
+/** Manejador de las clases (crear, editar y eliminar). */
 const manejadorClase: ManejadorEntidad = {
   enviar: async (operacion) => {
-    if (operacion.accion !== "crear") return;
-
     const clase = await obtenerClasePorId(operacion.idLocal);
-    if (!clase || clase.eliminada || clase.idServidor != null) return;
+    if (!clase) return;
 
-    const idAsignaturaServidor = await obtenerAsignaturaServidorDeClase(operacion.idLocal);
-    if (idAsignaturaServidor == null) {
-      throw new Error("La asignatura de la clase todavía no está sincronizada.");
-    }
+    const datos = () => ({
+      dias: clase.dias,
+      horaInicio: clase.horaInicio,
+      horaFin: clase.horaFin,
+      repeticion: clase.repeticion,
+      fechaBase: clase.fechaBase,
+      aula: clase.aula,
+      nota: clase.nota,
+    });
 
-    const respuesta = await conRutaDisponible(() =>
-      crearClase(idAsignaturaServidor, {
-        dias: clase.dias,
-        horaInicio: clase.horaInicio,
-        horaFin: clase.horaFin,
-        repeticion: clase.repeticion,
-        fechaBase: clase.fechaBase,
-        aula: clase.aula,
-        nota: clase.nota,
-      }),
-    );
-    const idServidor = respuesta?.clase?.idClase;
-    if (typeof idServidor !== "number") {
-      throw new TypeError("Respuesta inválida del servidor al crear la clase.");
+    switch (operacion.accion) {
+      case "crear": {
+        if (clase.eliminada || clase.idServidor != null) return;
+
+        const idAsignaturaServidor = await obtenerAsignaturaServidorDeClase(operacion.idLocal);
+        if (idAsignaturaServidor == null) {
+          throw new Error("La asignatura de la clase todavía no está sincronizada.");
+        }
+
+        const respuesta = await conRutaDisponible(() => crearClase(idAsignaturaServidor, datos()));
+        const idServidor = respuesta?.clase?.idClase;
+        if (typeof idServidor !== "number") {
+          throw new TypeError("Respuesta inválida del servidor al crear la clase.");
+        }
+        await asignarIdServidorClase(operacion.idLocal, idServidor);
+        return;
+      }
+
+      case "editar": {
+        if (clase.eliminada || clase.idServidor == null) return;
+        const idServidor = clase.idServidor;
+        await conRutaDisponible(() => editarClase(idServidor, datos()));
+        return;
+      }
+
+      case "eliminar": {
+        if (clase.idServidor == null) return;
+        const idServidor = clase.idServidor;
+        await conRutaDisponible(() => eliminarClase(idServidor));
+        await eliminarClaseDefinitivamente(clase.idClase);
+        return;
+      }
+
+      case "seleccionar":
+        return;
     }
-    await asignarIdServidorClase(operacion.idLocal, idServidor);
   },
 
-  deshacerRechazo: async (operacion) => {
-    // Si el servidor rechaza la creación, la clase local se descarta.
-    if (operacion.accion === "crear") await eliminarClaseDefinitivamente(operacion.idLocal);
+  deshacerRechazo: async (operacion, error) => {
+    switch (operacion.accion) {
+      case "crear":
+        // Si el servidor rechaza la creación, la clase local se descarta.
+        await eliminarClaseDefinitivamente(operacion.idLocal);
+        break;
+
+      case "eliminar":
+        if (error.estado === 404) {
+          await eliminarClaseDefinitivamente(operacion.idLocal);
+        } else {
+          await restaurarClaseEliminada(operacion.idLocal);
+        }
+        break;
+
+      default:
+        // Editar: la descarga posterior del servidor corrige el estado.
+        break;
+    }
   },
 
-  rechazoCumplido: () => false,
+  rechazoCumplido: (operacion, error) =>
+    operacion.accion === "eliminar" && error.estado === 404,
 };
 
 /** Manejadores disponibles. */

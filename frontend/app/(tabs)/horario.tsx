@@ -1,42 +1,202 @@
 /**
- * Vista de la pestaña "Horario" (en desarrollo).
- * Por ahora solo lista, como texto, las clases creadas para confirmar que
- * existen; el horario semanal, la edición y la eliminación llegan después.
+ * Vista de la pestaña "Horario": cuadrícula semanal (horas en filas, días en
+ * columnas). Solo se muestran los días de la semana que tienen clases. La
+ * semana cambia deslizando horizontalmente; tocar un bloque abre su edición.
  */
 import { Text } from "@ui-kitten/components";
-import { SafeAreaView, ScrollView, StyleSheet } from "react-native";
+import { useRouter } from "expo-router";
+import { useMemo, useRef, useState } from "react";
+import {
+  Animated, Dimensions, PanResponder, Pressable, SafeAreaView, ScrollView, StyleSheet, View,
+} from "react-native";
 import { Color } from "@/constants/theme";
-import { diasParaMostrar } from "@/models/clase";
-import { formatearHora } from "@/utils/fechas";
+import { ALTO_HORA, type BloqueClase } from "@/models/horarioSemanal";
+import { formatearFecha, formatearHora, fechaATexto } from "@/utils/fechas";
 import { useHorarioViewModel } from "@/viewModels/clases/useHorarioViewModel";
 
+const ANCHO_HORAS = 46;
+const UMBRAL_DESLIZE = 60;
+
+/** Texto oscuro o claro según el fondo, para que el bloque se lea. */
+const colorTexto = (fondo: string): string => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(fondo);
+  if (!m) return Color.white;
+  const n = parseInt(m[1], 16);
+  const luz = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+  return luz > 170 ? Color.text : Color.white;
+};
+
+const etiquetaHora = (h: number) => formatearHora(`${String(h % 24).padStart(2, "0")}:00`);
+
 export default function HorarioView() {
-  const { clases, cargando } = useHorarioViewModel();
+  const router = useRouter();
+  const { cargando, semana, moverSemana, irAHoy, esSemanaActual } = useHorarioViewModel();
+  const [ancho, setAncho] = useState(Dimensions.get("window").width);
+  const desplazamiento = useRef(new Animated.Value(0)).current;
+
+  // El PanResponder se crea una vez; lee siempre la versión más reciente de estos valores.
+  const moverRef = useRef(moverSemana);
+  moverRef.current = moverSemana;
+  const anchoRef = useRef(ancho);
+  anchoRef.current = ancho;
+
+  const respuesta = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_e, g) =>
+          Math.abs(g.dx) > 15 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+        onPanResponderMove: (_e, g) => desplazamiento.setValue(g.dx),
+        onPanResponderRelease: (_e, g) => {
+          const direccion = g.dx <= -UMBRAL_DESLIZE ? 1 : g.dx >= UMBRAL_DESLIZE ? -1 : 0;
+          if (direccion === 0) {
+            Animated.spring(desplazamiento, { toValue: 0, useNativeDriver: true }).start();
+            return;
+          }
+          const salida = -direccion * anchoRef.current;
+          Animated.timing(desplazamiento, { toValue: salida, duration: 140, useNativeDriver: true }).start(() => {
+            moverRef.current(direccion);
+            desplazamiento.setValue(-salida);
+            Animated.timing(desplazamiento, { toValue: 0, duration: 140, useNativeDriver: true }).start();
+          });
+        },
+        onPanResponderTerminate: () =>
+          Animated.spring(desplazamiento, { toValue: 0, useNativeDriver: true }).start(),
+      }),
+    [desplazamiento],
+  );
+
+  const { dias, horaInicio, horaFin } = semana;
+  const hoy = fechaATexto(new Date());
+  const horas: number[] = [];
+  if (horaInicio !== null && horaFin !== null) {
+    for (let h = horaInicio; h < horaFin; h++) horas.push(h);
+  }
+  const altoTotal = horas.length * ALTO_HORA;
+
+  const abrir = (b: BloqueClase) =>
+    router.push({ pathname: "/clases/crear", params: { id: String(b.clase.idClase) } });
 
   return (
-    <SafeAreaView style={styles.contenedor}>
-      <ScrollView contentContainerStyle={styles.contenido}>
+    <SafeAreaView style={styles.contenedor} onLayout={(e) => setAncho(e.nativeEvent.layout.width)}>
+      <View style={styles.encabezado}>
         <Text category="h4" style={styles.titulo}>Horario</Text>
-
-        {!cargando && clases.length === 0 && (
-          <Text style={styles.vacio}>Aún no tienes clases. Usa el botón + para crear una.</Text>
+        <Text style={styles.rango}>
+          Del {formatearFecha(fechaATexto(semana.lunes))} al {formatearFecha(fechaATexto(semana.domingo))}
+        </Text>
+        {!esSemanaActual && (
+          <Pressable onPress={irAHoy} accessibilityRole="button">
+            <Text style={styles.irAHoy}>Ir a esta semana</Text>
+          </Pressable>
         )}
+      </View>
 
-        {clases.map((c) => (
-          <Text key={c.idClase} style={styles.linea}>
-            {c.asignatura} · {diasParaMostrar(c.dias)} · {formatearHora(c.horaInicio)} - {formatearHora(c.horaFin)}
-            {c.aula ? ` · ${c.aula}` : ""} · {c.repeticion}
-          </Text>
-        ))}
-      </ScrollView>
+      <Animated.View
+        style={[styles.zonaDeslizable, { transform: [{ translateX: desplazamiento }] }]}
+        {...respuesta.panHandlers}
+      >
+        {dias.length === 0 ? (
+          <View style={styles.vacio}>
+            <Text style={styles.textoVacio}>
+              {cargando ? "Cargando..." : "No hay clases en esta semana."}
+            </Text>
+            {!cargando && (
+              <Text style={styles.pista}>Desliza para cambiar de semana, o usa el botón + para crear una clase.</Text>
+            )}
+          </View>
+        ) : (
+          <>
+            <View style={styles.filaDias}>
+              <View style={{ width: ANCHO_HORAS }} />
+              {dias.map((d) => (
+                <View key={d.texto} style={styles.cabeceraDia}>
+                  <Text style={[styles.nombreDia, d.texto === hoy && styles.textoHoy]}>{d.etiqueta}</Text>
+                  <Text style={[styles.numeroDia, d.texto === hoy && styles.textoHoy]}>{d.fecha.getDate()}</Text>
+                </View>
+              ))}
+            </View>
+
+            <ScrollView contentContainerStyle={styles.cuadricula} showsVerticalScrollIndicator={false}>
+              <View style={{ flexDirection: "row", height: altoTotal }}>
+                <View style={{ width: ANCHO_HORAS }}>
+                  {horas.map((h) => (
+                    <Text key={h} style={[styles.etiquetaHora, { height: ALTO_HORA }]}>{etiquetaHora(h)}</Text>
+                  ))}
+                </View>
+
+                <View style={styles.columnas}>
+                  {horas.map((h, i) => (
+                    <View key={h} style={[styles.lineaHora, { top: i * ALTO_HORA }]} />
+                  ))}
+
+                  {dias.map((d) => (
+                    <View key={d.texto} style={[styles.columna, d.texto === hoy && styles.columnaHoy]}>
+                      {d.bloques.map((b) => {
+                        const top = ((b.inicioMin - (horaInicio ?? 0) * 60) / 60) * ALTO_HORA;
+                        const alto = Math.max(((b.finMin - b.inicioMin) / 60) * ALTO_HORA, 22);
+                        const fondo = b.clase.color || Color.primary;
+                        const texto = colorTexto(fondo);
+                        return (
+                          <Pressable
+                            key={`${b.clase.idClase}-${d.texto}`}
+                            onPress={() => abrir(b)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${b.clase.asignatura}, ${formatearHora(b.clase.horaInicio)} a ${formatearHora(b.clase.horaFin)}`}
+                            style={[
+                              styles.bloque,
+                              {
+                                top,
+                                height: alto - 2,
+                                backgroundColor: fondo,
+                                width: `${100 / b.columnas}%`,
+                                left: `${(100 / b.columnas) * b.columna}%`,
+                              },
+                            ]}
+                          >
+                            <Text numberOfLines={2} style={[styles.bloqueTitulo, { color: texto }]}>
+                              {b.clase.asignatura}
+                            </Text>
+                            {!!b.clase.aula && alto >= 50 && (
+                              <Text numberOfLines={1} style={[styles.bloqueAula, { color: texto }]}>
+                                {b.clase.aula}
+                              </Text>
+                            )}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </ScrollView>
+          </>
+        )}
+      </Animated.View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   contenedor: { flex: 1, backgroundColor: Color.background },
-  contenido: { paddingHorizontal: 24, paddingTop: 25, paddingBottom: 30 },
-  titulo: { color: Color.text, fontWeight: "bold", marginBottom: 18 },
-  vacio: { color: Color.secondaryText, fontSize: 14, textAlign: "center", marginTop: 40 },
-  linea: { color: Color.text, fontSize: 14, marginBottom: 10 },
+  encabezado: { paddingHorizontal: 24, paddingTop: 25, paddingBottom: 12 },
+  titulo: { color: Color.text, fontWeight: "bold" },
+  rango: { color: Color.secondaryText, fontSize: 14, marginTop: 6 },
+  irAHoy: { color: Color.primary, fontSize: 13, fontWeight: "600", marginTop: 6 },
+  zonaDeslizable: { flex: 1, paddingHorizontal: 12 },
+  vacio: { flex: 1, alignItems: "center", paddingTop: 60, paddingHorizontal: 20 },
+  textoVacio: { color: Color.secondaryText, fontSize: 15, textAlign: "center" },
+  pista: { color: Color.secondaryText, fontSize: 13, textAlign: "center", marginTop: 8 },
+  filaDias: { flexDirection: "row", paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: Color.border },
+  cabeceraDia: { flex: 1, alignItems: "center" },
+  nombreDia: { color: Color.secondaryText, fontSize: 12, fontWeight: "600" },
+  numeroDia: { color: Color.text, fontSize: 16, fontWeight: "bold", marginTop: 2 },
+  textoHoy: { color: Color.primary },
+  cuadricula: { paddingBottom: 30 },
+  etiquetaHora: { color: Color.secondaryText, fontSize: 10, textAlign: "right", paddingRight: 6, marginTop: -6 },
+  columnas: { flex: 1, flexDirection: "row" },
+  lineaHora: { position: "absolute", left: 0, right: 0, height: 1, backgroundColor: Color.border },
+  columna: { flex: 1, borderLeftWidth: 1, borderLeftColor: Color.border },
+  columnaHoy: { backgroundColor: Color.primaryLight + "66" },
+  bloque: { position: "absolute", borderRadius: 8, paddingHorizontal: 4, paddingVertical: 3, overflow: "hidden" },
+  bloqueTitulo: { fontSize: 11, fontWeight: "700" },
+  bloqueAula: { fontSize: 10, marginTop: 1, opacity: 0.9 },
 });

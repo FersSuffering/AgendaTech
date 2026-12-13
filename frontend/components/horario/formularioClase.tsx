@@ -5,8 +5,8 @@ import {
   Modal, Platform, Pressable, ScrollView, StyleSheet, View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
-import { BackIcon } from "@/components/icons";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { BackIcon, DeleteIcon } from "@/components/icons";
 import { ChevronDownIcon, ClockIcon, RepeatIcon } from "@/components/iconosFormulario";
 import Campo from "@/components/campo";
 import CampoFecha from "@/components/campoFecha";
@@ -24,16 +24,18 @@ const aSQL = (fecha: Date) =>
   `${String(fecha.getHours()).padStart(2, "0")}:${String(fecha.getMinutes()).padStart(2, "0")}:00`;
 
 /**
- * Formulario "Crear clase" (misma plantilla que los de recordatorio y tarea).
+ * Formulario "Crear / Editar clase" (con `?id=` se edita; misma plantilla que los de recordatorio y tarea).
  * La clase no tiene color propio: se muestra el de su asignatura.
  */
 export default function FormularioClase() {
   const router = useRouter();
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const idEdicion = id !== undefined && Number.isInteger(Number(id)) ? Number(id) : undefined;
   const {
-    asignaturas, idAsignatura, setIdAsignatura, dias, alternarDia,
+    editando, eliminar, asignaturas, idAsignatura, setIdAsignatura, dias, alternarDia,
     horaInicio, setHoraInicio, horaFin, setHoraFin, repeticion, setRepeticion,
     fechaBase, setFechaBase, aula, setAula, nota, setNota, guardando, guardar,
-  } = useClaseViewModel();
+  } = useClaseViewModel(idEdicion);
 
   const asignatura = asignaturas.find((a) => a.idAsignatura === idAsignatura);
 
@@ -50,22 +52,43 @@ export default function FormularioClase() {
     if (await guardar()) router.back();
   };
 
+  const eliminarYSalir = async () => {
+    if (await eliminar()) router.back();
+  };
+
   return (
     <SafeAreaView style={styles.contenedor}>
       <View style={styles.encabezado}>
         <Pressable onPress={() => router.back()} style={styles.botonRegresar} accessibilityRole="button">
           <BackIcon style={{ width: 25, height: 25 }} fill={Color.text} />
         </Pressable>
-        <Text category="h4" style={styles.titulo}>Crear clase</Text>
-        <View style={styles.botonRegresar} />
+        <Text category="h4" style={styles.titulo}>{editando ? "Editar clase" : "Crear clase"}</Text>
+        {editando ? (
+          <Pressable
+            onPress={eliminarYSalir}
+            disabled={guardando}
+            style={[styles.botonRegresar, styles.botonEliminar]}
+            accessibilityRole="button"
+            accessibilityLabel="Eliminar clase"
+          >
+            <DeleteIcon style={{ width: 25, height: 25 }} fill={Color.danger} />
+          </Pressable>
+        ) : (
+          <View style={styles.botonRegresar} />
+        )}
       </View>
 
       <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
         <Text style={styles.etiqueta}>Asignatura</Text>
-        <Pressable style={styles.selectorPersonalizado} onPress={() => setMenu("asignatura")}>
+        <Pressable
+          style={[styles.selectorPersonalizado, editando && styles.selectorDeshabilitado]}
+          onPress={() => setMenu("asignatura")}
+          // La asignatura no cambia al editar.
+          disabled={editando}
+        >
           <View style={[styles.puntoColor, { backgroundColor: asignatura?.color ?? Color.border }]} />
           <Text style={styles.valorSelector}>{asignatura?.nombre ?? "Sin asignatura"}</Text>
-          <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />
+          {!editando && <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />}
         </Pressable>
 
         <Text style={styles.etiqueta}>Días</Text>
@@ -151,10 +174,10 @@ export default function FormularioClase() {
           size="giant"
           onPress={guardarYSalir}
           disabled={guardando}
-          accessoryLeft={Icono("plus-outline")}
+          accessoryLeft={Icono(editando ? "save-outline" : "plus-outline")}
           style={styles.botonGuardar}
         >
-          {guardando ? "Guardando..." : "Crear clase"}
+          {guardando ? "Guardando..." : editando ? "Guardar cambios" : "Crear clase"}
         </Button>
       </View>
 
@@ -200,6 +223,7 @@ const styles = StyleSheet.create({
   contenedor: { flex: 1, backgroundColor: Color.white },
   encabezado: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 22, paddingTop: 12, paddingBottom: 20 },
   botonRegresar: { width: 40, height: 40, justifyContent: "center" },
+  botonEliminar: { alignItems: "flex-end" },
   titulo: { flex: 1, textAlign: "center", color: Color.text, fontWeight: "bold" },
   contenido: { paddingHorizontal: 22, paddingBottom: 30 },
   filaNombre: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 23 },

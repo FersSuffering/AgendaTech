@@ -109,4 +109,76 @@ exports.crearClase = async (req, res) => {
   }
 };
 
+const buscarClaseDelUsuario = async (idClase, idUsuario) => {
+  const [filas] = await pool.execute(
+    `SELECT c.idClase
+     FROM clase c
+     INNER JOIN asignatura s ON s.idAsignatura = c.idAsignatura
+     INNER JOIN semestre m ON m.idSemestre = s.idSemestre
+     INNER JOIN agenda a ON a.idAgenda = m.idAgenda
+     WHERE c.idClase = ? AND a.idUsuario = ?`,
+    [idClase, idUsuario],
+  );
+  return filas.length > 0;
+};
+
+// EDITAR CLASE (la asignatura no cambia)
+exports.editarClase = async (req, res) => {
+  try {
+    const { idClase } = req.params;
+
+    if (!esIdValido(idClase)) {
+      return res.status(400).json({ mensaje: "El ID de la clase no es válido." });
+    }
+
+    const { error, datos } = validarClase(req.body);
+    if (error) return res.status(400).json({ mensaje: error });
+
+    if (!(await buscarClaseDelUsuario(idClase, req.usuario.idUsuario))) {
+      return res.status(404).json({ mensaje: "Clase no encontrada." });
+    }
+
+    await pool.execute(
+      `UPDATE clase
+       SET dias = ?, horaInicio = ?, horaFin = ?, repeticion = ?,
+           fechaBase = ?, aula = ?, nota = ?
+       WHERE idClase = ?`,
+      [
+        datos.dias, datos.horaInicio, datos.horaFin, datos.repeticion,
+        datos.fechaBase, datos.aula, datos.nota, idClase,
+      ],
+    );
+
+    return res.json({
+      mensaje: "Clase actualizada correctamente.",
+      clase: { idClase: Number(idClase) },
+    });
+  } catch (error) {
+    console.error("Error editando clase:", error);
+    return res.status(500).json({ mensaje: "Error al editar la clase." });
+  }
+};
+
+// ELIMINAR CLASE
+exports.eliminarClase = async (req, res) => {
+  try {
+    const { idClase } = req.params;
+
+    if (!esIdValido(idClase)) {
+      return res.status(400).json({ mensaje: "El ID de la clase no es válido." });
+    }
+
+    if (!(await buscarClaseDelUsuario(idClase, req.usuario.idUsuario))) {
+      return res.status(404).json({ mensaje: "Clase no encontrada." });
+    }
+
+    await pool.execute("DELETE FROM clase WHERE idClase = ?", [idClase]);
+
+    return res.json({ mensaje: "Clase eliminada correctamente." });
+  } catch (error) {
+    console.error("Error eliminando clase:", error);
+    return res.status(500).json({ mensaje: "Error al eliminar la clase." });
+  }
+};
+
 exports.validarClase = validarClase;

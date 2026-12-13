@@ -1,12 +1,13 @@
 /**
  * ViewModel de la pestaña "Horario".
- * Por ahora solo lista las clases de la agenda activa (SQLite, Offline First)
- * para confirmar que existen. Se recarga al enfocar la pestaña y después de cada
- * ciclo de sincronización.
+ * Carga las clases de la agenda activa (SQLite, Offline First) y arma la semana
+ * visible. Se recarga al enfocar la pestaña y después de cada ciclo de
+ * sincronización. La semana cambia con `moverSemana` (el gesto lo maneja la vista).
  */
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert } from "react-native";
+import { armarSemana, inicioDeSemana, sumarDias } from "@/models/horarioSemanal";
 import { listarClasesLocales, type ClaseListada } from "@/models/repositories/clasesRepository";
 import { useAuth } from "@/viewModels/auth/authContext";
 import { useSync } from "@/viewModels/sync/syncContext";
@@ -33,5 +34,16 @@ export function useHorarioViewModel() {
   useFocusEffect(useCallback(() => { cargar(); }, [cargar]));
   useEffect(() => { cargar(); }, [version, cargar]);
 
-  return { clases, cargando };
+  const [lunes, setLunes] = useState(() => inicioDeSemana(new Date()));
+  const semana = useMemo(() => armarSemana(clases, lunes), [clases, lunes]);
+
+  /** Mueve la semana visible: `1` la siguiente, `-1` la anterior. */
+  const moverSemana = useCallback(
+    (direccion: 1 | -1) => setLunes((actual) => sumarDias(actual, 7 * direccion)),
+    [],
+  );
+  const irAHoy = useCallback(() => setLunes(inicioDeSemana(new Date())), []);
+  const esSemanaActual = lunes.getTime() === inicioDeSemana(new Date()).getTime();
+
+  return { clases, cargando, semana, moverSemana, irAHoy, esSemanaActual };
 }

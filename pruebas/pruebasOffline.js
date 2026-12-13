@@ -883,6 +883,129 @@ prueba("clases: crear sin conexión (días en orden de semana, color de su asign
   } finally { global.fetch = original; }
 });
 
+prueba("clases: editar y eliminar sincronizan con PUT/DELETE; con la creación pendiente no se duplican operaciones; un rechazo restaura", async () => {
+  const a = servidor.sembrar(U, "A", 1);
+  const asigS = servidor.sembrarAsignatura(servidor.semestreDe(a.idAgenda).idSemestre, "Historia", { color: "#F2994A" });
+  const clS = servidor.sembrarClase(asigS.idAsignatura, { dias: "Martes", horaInicio: "09:00:00", horaFin: "10:00:00" });
+  await sync();
+  const tareas = require(path.join(BUILD, "models/repositories/tareasRepository.js"));
+  const cl = require(path.join(BUILD, "models/repositories/clasesRepository.js"));
+  const [asigL] = await tareas.listarAsignaturasElegibles(U);
+  let [c] = await cl.listarClasesLocales(U);
+  const datos = { idAsignatura: c.idAsignatura, dias: ["Jueves", "Martes"], horaInicio: "09:30:00", horaFin: "11:00:00", repeticion: "Semanal", fechaBase: "2026-01-05", aula: " C-3 ", nota: null };
+
+  await assert.rejects(cl.editarClaseLocal(U, c.idClase, { ...datos, horaFin: "09:00:00" }), /posterior/);
+  await assert.rejects(cl.editarClaseLocal(U, 99999, datos), /Clase no encontrada/);
+  assert.equal(await cola.contarOperacionesPendientes(U), 0);
+
+  const llamadas = []; const original = global.fetch; let rechazar = 0;
+  global.fetch = async (url, op = {}) => {
+    const u = String(url); const m = /\/clases\/(\d+)$/.exec(u);
+    if (m && (op.method === "PUT" || op.method === "DELETE")) {
+      const cuerpo = op.body && JSON.parse(op.body); llamadas.push([op.method, u, cuerpo]);
+      if (rechazar) return resp(rechazar, { mensaje: "no" });
+      if (op.method === "PUT") Object.assign(servidor.clases.find((x) => x.idClase === Number(m[1])), cuerpo);
+      else servidor.clases = servidor.clases.filter((x) => x.idClase !== Number(m[1]));
+      return resp(200, { mensaje: "ok" });
+    }
+    if (/\/asignaturas\/\d+\/clases$/.test(u) && op.method === "POST") {
+      const cuerpo = JSON.parse(op.body); const x = servidor.sembrarClase(asigS.idAsignatura, cuerpo);
+      return resp(201, { mensaje: "ok", clase: { idClase: x.idClase } });
+    }
+    return original(url, op);
+  };
+  try {
+    await cl.editarClaseLocal(U, c.idClase, datos);
+    await cl.editarClaseLocal(U, c.idClase, datos);
+    const r = await sync();
+    assert.equal(r.estado, "sincronizado");
+    assert.equal(llamadas.filter((x) => x[0] === "PUT").length, 2, "una PUT por edición pendiente");
+    assert.ok(llamadas[0][1].endsWith(`/clases/${clS.idClase}`));
+    assert.equal(llamadas[0][2].dias, "Martes,Jueves"); assert.equal(llamadas[0][2].aula, "C-3"); assert.equal(llamadas[0][2].horaInicio, "09:30:00");
+    [c] = await cl.listarClasesLocales(U); assert.equal(c.dias, "Martes,Jueves"); assert.equal(c.horaFin, "11:00:00");
+
+    // Clase nueva aún no sincronizada: editar no agrega operaciones y eliminar no manda nada.
+    llamadas.length = 0;
+    const idNueva = await cl.crearClaseLocal(U, { ...datos, idAsignatura: asigL.idAsignatura });
+    await cl.editarClaseLocal(U, idNueva, { ...datos, idAsignatura: asigL.idAsignatura, dias: ["Lunes"] });
+    assert.equal(await cola.contarOperacionesPendientes(U), 1, "solo la creación");
+    await cl.eliminarClaseLocal(U, idNueva);
+    assert.equal(await cola.contarOperacionesPendientes(U), 0);
+    assert.equal(await cl.obtenerClasePorId(idNueva), null);
+
+    // Eliminar con rechazo 4xx (un 5xx solo se reintenta): la clase vuelve a mostrarse.
+    rechazar = 403;
+    await cl.eliminarClaseLocal(U, c.idClase);
+    assert.equal((await cl.listarClasesLocales(U)).length, 0, "oculta mientras se envía");
+    await sync();
+    assert.equal((await cl.listarClasesLocales(U)).length, 1, "restaurada tras el rechazo");
+
+    // Eliminar con éxito.
+    rechazar = 0; llamadas.length = 0;
+    await cl.eliminarClaseLocal(U, c.idClase);
+    await sync();
+    assert.equal(llamadas.length, 1); assert.equal(llamadas[0][0], "DELETE");
+    assert.equal(await cl.obtenerClasePorId(c.idClase), null);
+    assert.equal(servidor.clases.length, 0);
+
+    // Eliminar con 404: ya no existe en el servidor, se da por cumplido.
+    const x2 = servidor.sembrarClase(asigS.idAsignatura, {}); await sync();
+    [c] = await cl.listarClasesLocales(U);
+    rechazar = 404; await cl.eliminarClaseLocal(U, c.idClase);
+    const r2 = await sync();
+    assert.equal(r2.rechazadas.length, 0); assert.equal(await cl.obtenerClasePorId(c.idClase), null);
+  } finally { global.fetch = original; }
+});
+
+prueba("horario semanal: reglas de repetición, solo días con clases, rango de horas y traslapes", async () => {
+  const h = require(path.join(BUILD, "models/horarioSemanal.js"));
+  const f = require(path.join(BUILD, "utils/fechas.js"));
+  const d = (t) => f.textoAFecha(t);
+  const clase = (extra) => ({ idClase: 1, idAsignatura: 1, dias: "Lunes,Miercoles", horaInicio: "07:00:00", horaFin: "08:30:00", repeticion: "Semanal", fechaBase: "2026-12-02", aula: null, nota: null, asignatura: "X", color: "#6035E8", ...extra });
+
+  assert.equal(f.fechaATexto(h.inicioDeSemana(d("2026-12-13"))), "2026-12-07", "domingo pertenece a la semana que empezó el lunes 7");
+  assert.equal(f.fechaATexto(h.inicioDeSemana(d("2026-12-07"))), "2026-12-07");
+
+  // Semanal: desde fechaBase (miércoles 2) en los días elegidos.
+  const s = clase();
+  assert.equal(h.ocurreEn(s, d("2026-11-30")), false, "lunes anterior a fechaBase");
+  assert.equal(h.ocurreEn(s, d("2026-12-02")), true);
+  assert.equal(h.ocurreEn(s, d("2026-12-03")), false, "jueves no está en dias");
+  assert.equal(h.ocurreEn(s, d("2027-03-01")), true, "semanas futuras");
+  // Nula: solo la semana de fechaBase.
+  const nula = clase({ repeticion: "Nula" });
+  assert.equal(h.ocurreEn(nula, d("2026-12-02")), true);
+  assert.equal(h.ocurreEn(nula, d("2026-12-09")), false);
+  assert.equal(h.ocurreEn(clase({ repeticion: "Nula", dias: "Lunes" }), d("2026-11-30")), false, "antes de fechaBase");
+  // Mensual: semana de fechaBase y la de cada aniversario (2 ene 2027 cae en la semana del 28 dic).
+  const men = clase({ repeticion: "Mensual", dias: "Lunes,Viernes" });
+  assert.equal(h.ocurreEn(men, d("2026-12-04")), true, "semana base (viernes >= fechaBase)");
+  assert.equal(h.ocurreEn(men, d("2026-12-14")), false, "semana intermedia");
+  assert.equal(h.ocurreEn(men, d("2026-12-28")), true, "semana del aniversario 02/01/2027");
+  assert.equal(h.ocurreEn(men, d("2027-02-01")), true, "semana del 02/02/2027");
+  assert.equal(h.ocurreEn(men, d("2027-02-15")), false);
+  const anual = clase({ repeticion: "Anual", dias: "Miercoles" });
+  assert.equal(h.ocurreEn(anual, d("2027-12-01")), true); assert.equal(h.ocurreEn(anual, d("2027-06-02")), false);
+
+  // Semana: solo días con clases + rango de horas.
+  const clases = [
+    clase({ idClase: 1, dias: "Lunes,Miercoles", horaInicio: "07:30:00", horaFin: "09:00:00" }),
+    clase({ idClase: 2, dias: "Miercoles", horaInicio: "08:00:00", horaFin: "10:15:00" }),
+    clase({ idClase: 3, dias: "Miercoles", horaInicio: "10:15:00", horaFin: "11:00:00" }),
+    clase({ idClase: 4, dias: "Sabado", horaInicio: "16:00:00", horaFin: "17:00:00" }),
+  ];
+  const sem = h.armarSemana(clases, d("2026-12-07"));
+  assert.deepEqual(sem.dias.map((x) => x.etiqueta), ["Lun", "Mié", "Sáb"], "martes, jueves, viernes y domingo no aparecen");
+  assert.equal(sem.horaInicio, 7); assert.equal(sem.horaFin, 17);
+  assert.equal(f.fechaATexto(sem.domingo), "2026-12-13");
+  const mie = sem.dias[1].bloques;
+  const por = (id) => mie.find((b) => b.clase.idClase === id);
+  assert.equal(por(1).columnas, 2); assert.notEqual(por(1).columna, por(2).columna, "1 y 2 se traslapan: lado a lado");
+  assert.equal(por(3).columnas, 1, "3 empieza cuando termina 2: ocupa todo el ancho");
+  assert.equal(h.armarSemana(clases, d("2026-11-23")).dias.length, 0, "antes de fechaBase no hay clases");
+  assert.equal(h.armarSemana(clases, d("2026-11-23")).horaInicio, null);
+});
+
 prueba("vencimiento: solo vence al llegar la fecha y hora (no por la hora del día anterior ni antes de la hora)", async () => {
   const { calcularVencido } = require(path.join(BUILD, "models/vencimiento.js"));
   const vence = ["2026-12-11", "10:00:00"];

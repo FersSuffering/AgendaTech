@@ -1,11 +1,15 @@
 /**
  * Repositorio local de clases. Las escrituras se guardan primero en SQLite y se
  * encolan para sincronización (Offline First). Una clase siempre pertenece a una
- * asignatura. Por ahora solo se crean y se listan; editar y eliminar llegan después.
+ * asignatura.
  */
 import { ejecutarEnSerie, obtenerBaseDatos } from "@/models/database/baseDatos";
 import { diasATexto, validarDatosClase, type DatosClase } from "@/models/clase";
-import { encolarOperacion } from "@/models/repositories/colaSincronizacionRepository";
+import {
+  buscarCreacionPendiente,
+  encolarOperacion,
+  eliminarOperacionesDeEntidad,
+} from "@/models/repositories/colaSincronizacionRepository";
 import type { Clase } from "@/models/jerarquia";
 
 export interface FilaClase extends Clase {
@@ -77,6 +81,102 @@ export const crearClaseLocal = (idUsuario: number, datos: DatosClase): Promise<n
     });
 
     return idClase;
+  });
+
+const SQL_CLASE_DEL_USUARIO = `
+  SELECT c.* FROM clase c
+  INNER JOIN asignatura s ON s.idAsignatura = c.idAsignatura
+  INNER JOIN semestre m ON m.idSemestre = s.idSemestre
+  INNER JOIN agenda a ON a.idAgenda = m.idAgenda
+  WHERE c.idClase = ? AND a.idUsuario = ? AND c.eliminada = 0`;
+
+/** Una clase del usuario con su asignatura y color (para editarla). */
+export const obtenerClaseListada = async (
+  idUsuario: number,
+  idClase: number,
+): Promise<ClaseListada | null> => {
+  const db = await obtenerBaseDatos();
+  return db.getFirstAsync<ClaseListada>(
+    `SELECT c.idClase, c.idAsignatura, c.dias, c.horaInicio, c.horaFin, c.repeticion,
+            c.fechaBase, c.aula, c.nota, s.nombre AS asignatura, s.color AS color
+     FROM clase c
+     INNER JOIN asignatura s ON s.idAsignatura = c.idAsignatura
+     INNER JOIN semestre m ON m.idSemestre = s.idSemestre
+     INNER JOIN agenda a ON a.idAgenda = m.idAgenda
+     WHERE c.idClase = ? AND a.idUsuario = ? AND c.eliminada = 0`,
+    [idClase, idUsuario],
+  );
+};
+
+/**
+ * Cambia los datos de una clase y la encola. La asignatura no cambia.
+ * Si aún no se creó en el servidor, la creación pendiente leerá los datos
+ * nuevos al enviarse, así que no se agrega otra operación.
+ */
+export const editarClaseLocal = (
+  idUsuario: number,
+  idClase: number,
+  datos: DatosClase,
+): Promise<void> =>
+  ejecutarEnSerie(async () => {
+    const error = validarDatosClase(datos);
+    if (error) throw new Error(error);
+
+    const db = await obtenerBaseDatos();
+
+    await db.withTransactionAsync(async () => {
+      const fila = await db.getFirstAsync<FilaClase>(SQL_CLASE_DEL_USUARIO, [idClase, idUsuario]);
+      if (!fila) throw new Error("Clase no encontrada.");
+
+      await db.runAsync(
+        `UPDATE clase
+         SET dias = ?, horaInicio = ?, horaFin = ?, repeticion = ?, fechaBase = ?, aula = ?, nota = ?
+         WHERE idClase = ?`,
+        [
+          diasATexto(datos.dias), datos.horaInicio, datos.horaFin, datos.repeticion,
+          datos.fechaBase, datos.aula?.trim() || null, datos.nota?.trim() || null, idClase,
+        ],
+      );
+
+      if (await buscarCreacionPendiente(db, "clase", idClase)) return;
+
+      await encolarOperacion(db, {
+        idUsuario, entidad: "clase", accion: "editar", idLocal: idClase, nombre: null,
+      });
+    });
+  });
+
+/**
+ * Elimina una clase. Si el servidor aún no la conoce se borra sin más; si no,
+ * se oculta y se encola la eliminación.
+ */
+export const eliminarClaseLocal = (idUsuario: number, idClase: number): Promise<void> =>
+  ejecutarEnSerie(async () => {
+    const db = await obtenerBaseDatos();
+
+    await db.withTransactionAsync(async () => {
+      const fila = await db.getFirstAsync<FilaClase>(SQL_CLASE_DEL_USUARIO, [idClase, idUsuario]);
+      if (!fila) return;
+
+      await eliminarOperacionesDeEntidad(db, "clase", idClase);
+
+      if (fila.idServidor === null) {
+        await db.runAsync("DELETE FROM clase WHERE idClase = ?", [idClase]);
+        return;
+      }
+
+      await db.runAsync("UPDATE clase SET eliminada = 1 WHERE idClase = ?", [idClase]);
+      await encolarOperacion(db, {
+        idUsuario, entidad: "clase", accion: "eliminar", idLocal: idClase, nombre: null,
+      });
+    });
+  });
+
+/** Vuelve a mostrar una clase cuya eliminación rechazó el servidor. */
+export const restaurarClaseEliminada = (idClase: number): Promise<void> =>
+  ejecutarEnSerie(async () => {
+    const db = await obtenerBaseDatos();
+    await db.runAsync("UPDATE clase SET eliminada = 0 WHERE idClase = ?", [idClase]);
   });
 
 export const obtenerClasePorId = async (idClase: number): Promise<FilaClase | null> => {
