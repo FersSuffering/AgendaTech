@@ -236,7 +236,7 @@ const manejadorAgenda: ManejadorEntidad = {
 const datosParaServidor = (r: {
   nombre: string; color: string; repeticion: string; fechaBase: string;
   horaVencimiento: string; prioridad: string; estado: string; archivado: boolean | number;
-  nota: string | null;
+  vencido: boolean | number; nota: string | null;
 }) => ({
   nombre: r.nombre,
   color: r.color,
@@ -246,6 +246,7 @@ const datosParaServidor = (r: {
   prioridad: r.prioridad,
   estado: r.estado,
   archivado: !!r.archivado,
+  vencido: !!r.vencido,
   nota: r.nota,
 });
 
@@ -536,7 +537,8 @@ const manejadorRecordatorio: ManejadorEntidad = {
 /** Datos de una tarea o un examen locales en la forma que acepta el servidor. */
 const datosElementoParaServidor = (t: {
   nombre: string; fechaVencimiento: string; horaVencimiento: string;
-  prioridad: string; estado: string; archivado: boolean | number; nota: string | null;
+  prioridad: string; estado: string; archivado: boolean | number;
+  vencido: boolean | number; nota: string | null;
 }) => ({
   nombre: t.nombre,
   fechaVencimiento: t.fechaVencimiento,
@@ -544,6 +546,7 @@ const datosElementoParaServidor = (t: {
   prioridad: t.prioridad,
   estado: t.estado,
   archivado: !!t.archivado,
+  vencido: !!t.vencido,
   nota: t.nota,
 });
 

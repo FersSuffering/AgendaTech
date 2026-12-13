@@ -295,9 +295,9 @@ async function reiniciar() {
 const pruebas = [];
 const prueba = (nombre, fn) => pruebas.push({ nombre, fn });
 
-prueba("migración: user_version = 4 y tablas creadas", async () => {
+prueba("migración: user_version = 5 y tablas creadas", async () => {
   const db = await obtenerBaseDatos();
-  assert.equal((await db.getFirstAsync("PRAGMA user_version")).user_version, 4);
+  assert.equal((await db.getFirstAsync("PRAGMA user_version")).user_version, 5);
   const t = (await db.getAllAsync("SELECT name FROM sqlite_master WHERE type='table'")).map((x) => x.name);
   for (const n of ["agenda", "sesion", "colaSincronizacion", "semestre", "asignatura", "clase", "tarea", "examen", "recordatorio"]) assert.ok(t.includes(n), n);
 });
@@ -881,6 +881,84 @@ prueba("clases: crear sin conexión (días en orden de semana, color de su asign
     assert.ok((await cl.obtenerClasePorId(id)).idServidor != null);
     assert.equal((await cl.listarClasesLocales(U)).length, 1, "tras la descarga sigue una sola clase");
   } finally { global.fetch = original; }
+});
+
+prueba("vencimiento: solo vence al llegar la fecha y hora (no por la hora del día anterior ni antes de la hora)", async () => {
+  const { calcularVencido } = require(path.join(BUILD, "models/vencimiento.js"));
+  const vence = ["2026-12-11", "10:00:00"];
+  assert.equal(calcularVencido("Pendiente", ...vence, "2026-12-10 10:00:00"), 0, "10:00 del día 10: nada");
+  assert.equal(calcularVencido("Pendiente", ...vence, "2026-12-11 08:00:00"), 0, "08:00 del día 11: nada");
+  assert.equal(calcularVencido("Pendiente", ...vence, "2026-12-11 09:59:59"), 0);
+  assert.equal(calcularVencido("Pendiente", ...vence, "2026-12-11 10:00:00"), 1, "10:00 del 11: vencido");
+  assert.equal(calcularVencido("Pendiente", ...vence, "2026-12-12 07:00:00"), 1, "días después: vencido");
+  assert.equal(calcularVencido("Hecho", ...vence, "2026-12-20 10:00:00"), 0, "Hecho nunca está vencido");
+  assert.equal(calcularVencido("Pendiente", "2026-12-11", "10:00", "2026-12-11 10:00:00"), 1, "acepta HH:MM");
+});
+
+prueba("vencimiento: refrescarVencidos marca, desmarca, encola una edición por cambio y es idempotente", async () => {
+  const a = servidor.sembrar(U, "A", 1);
+  const asigS = servidor.sembrarAsignatura(servidor.semestreDe(a.idAgenda).idSemestre, "Mate", { color: "#6035E8" });
+  servidor.sembrarRecordatorio(a.idAgenda, "Rec", { fechaBase: "2026-12-11", horaVencimiento: "10:00:00", estado: "Pendiente" });
+  servidor.sembrarTarea(asigS.idAsignatura, "Tar", { fechaVencimiento: "2026-12-11", horaVencimiento: "10:00:00", estado: "Pendiente" });
+  servidor.sembrarExamen(asigS.idAsignatura, "Exa", { fechaVencimiento: "2026-12-11", horaVencimiento: "10:00:00", estado: "Hecho" });
+  await sync();
+  const { refrescarVencidos } = require(path.join(BUILD, "models/repositories/vencidosRepository.js"));
+  const vencidos = async () => ({
+    r: (await localesDe("recordatorio"))[0].vencido, t: (await localesDe("tarea"))[0].vencido, e: (await localesDe("examen"))[0].vencido,
+  });
+
+  assert.equal(await refrescarVencidos(U, "2026-12-10 10:00:00"), 0);
+  assert.equal(await refrescarVencidos(U, "2026-12-11 08:00:00"), 0);
+  assert.deepEqual(await vencidos(), { r: 0, t: 0, e: 0 });
+  assert.equal(await cola.contarOperacionesPendientes(U), 0);
+
+  assert.equal(await refrescarVencidos(U, "2026-12-11 10:00:00"), 2, "recordatorio y tarea (el examen está Hecho)");
+  assert.deepEqual(await vencidos(), { r: 1, t: 1, e: 0 });
+  assert.equal(await cola.contarOperacionesPendientes(U), 2);
+  assert.equal(await refrescarVencidos(U, "2026-12-11 10:05:00"), 0, "no vuelve a cambiar nada");
+  assert.equal(await cola.contarOperacionesPendientes(U), 2);
+
+  // Si pasa a Hecho (aquí, directo en la tabla, como lo haría una descarga) se desmarca.
+  await (await obtenerBaseDatos()).runAsync("UPDATE tarea SET estado = 'Hecho'");
+  assert.equal(await refrescarVencidos(U, "2026-12-11 10:10:00"), 1);
+  assert.deepEqual(await vencidos(), { r: 1, t: 0, e: 0 });
+});
+
+prueba("vencimiento: crear o editar calcula vencido; una creación pendiente no suma otra operación; el POST lo envía", async () => {
+  const a = servidor.sembrar(U, "A", 1);
+  const asigS = servidor.sembrarAsignatura(servidor.semestreDe(a.idAgenda).idSemestre, "Mate", { color: "#6035E8" });
+  await sync();
+  const tareas = require(path.join(BUILD, "models/repositories/tareasRepository.js"));
+  const { refrescarVencidos } = require(path.join(BUILD, "models/repositories/vencidosRepository.js"));
+  const [asigL] = await tareas.listarAsignaturasElegibles(U);
+  const datos = { idAsignatura: asigL.idAsignatura, nombre: "T", nota: null, horaVencimiento: "10:00:00", prioridad: "Nula", estado: "Pendiente" };
+
+  const vieja = await tareas.crearTareaLocal(U, { ...datos, fechaVencimiento: "2020-01-01" });
+  const futura = await tareas.crearTareaLocal(U, { ...datos, fechaVencimiento: "2099-01-01" });
+  assert.equal((await tareas.obtenerTareaPorId(vieja)).vencido, 1, "ya pasó: nace vencida");
+  assert.equal((await tareas.obtenerTareaPorId(futura)).vencido, 0);
+  assert.equal(await cola.contarOperacionesPendientes(U), 2);
+  assert.equal(await refrescarVencidos(U), 0, "nada cambia, y sin otra operación por creaciones pendientes");
+
+  await tareas.cambiarEstadoTareaLocal(U, vieja, "Hecho");
+  assert.equal((await tareas.obtenerTareaPorId(vieja)).vencido, 0, "Hecho la desmarca");
+  await tareas.cambiarEstadoTareaLocal(U, vieja, "Pendiente");
+  assert.equal((await tareas.obtenerTareaPorId(vieja)).vencido, 1, "de nuevo Pendiente y ya pasó: vuelve a vencer");
+  await tareas.cambiarArchivadoTareaLocal(U, vieja, true);
+  assert.equal((await tareas.obtenerTareaPorId(vieja)).vencido, 1, "archivar no cambia vencido");
+
+  const cuerpos = []; const original = global.fetch;
+  global.fetch = async (url, op = {}) => {
+    if (/\/asignaturas\/\d+\/tareas$/.test(String(url)) && op.method === "POST") {
+      const cuerpo = JSON.parse(op.body); cuerpos.push(cuerpo);
+      const t = servidor.sembrarTarea(asigS.idAsignatura, cuerpo.nombre, cuerpo);
+      return resp(201, { mensaje: "ok", tarea: { idTarea: t.idTarea } });
+    }
+    return original(url, op);
+  };
+  try { await sync(); } finally { global.fetch = original; }
+  assert.deepEqual(cuerpos.map((c) => c.vencido).sort(), [false, true]);
+  assert.ok(cuerpos.every((c) => typeof c.vencido === "boolean"));
 });
 
 prueba("migración 3: las operaciones que ya estaban en la cola se conservan con entidad y acción", async () => {

@@ -142,6 +142,7 @@ export const crearRecordatorio = (
     prioridad: string;
     estado: string;
     archivado: boolean;
+    vencido: boolean;
     nota: string | null;
   },
 ): Promise<{ mensaje: string; recordatorio: { idRecordatorio: number } }> =>

@@ -414,7 +414,7 @@ exports.obtenerAgendaCompleta = async (req, res) => {
 
     const [tareas] = await pool.execute(
       `SELECT t.idTarea, t.idAsignatura, t.nombre, t.fechaVencimiento,
-              t.horaVencimiento, t.prioridad, t.estado, t.archivado, t.nota
+              t.horaVencimiento, t.prioridad, t.estado, t.archivado, t.vencido, t.nota
        FROM tarea t
        INNER JOIN asignatura a ON a.idAsignatura = t.idAsignatura
        INNER JOIN semestre s ON s.idSemestre = a.idSemestre
@@ -426,7 +426,7 @@ exports.obtenerAgendaCompleta = async (req, res) => {
     const [examenes] = await pool.execute(
       `SELECT e.idExamen, e.idAsignatura, e.nombre, e.tipo,
               e.fechaVencimiento, e.horaVencimiento, e.prioridad,
-              e.estado, e.archivado, e.nota
+              e.estado, e.archivado, e.vencido, e.nota
        FROM examen e
        INNER JOIN asignatura a ON a.idAsignatura = e.idAsignatura
        INNER JOIN semestre s ON s.idSemestre = a.idSemestre
@@ -437,7 +437,7 @@ exports.obtenerAgendaCompleta = async (req, res) => {
 
     const [recordatorios] = await pool.execute(
       `SELECT idRecordatorio, idAgenda, nombre, color, repeticion,
-              fechaBase, horaVencimiento, prioridad, estado, archivado, nota
+              fechaBase, horaVencimiento, prioridad, estado, archivado, vencido, nota
        FROM recordatorio
        WHERE idAgenda = ?
        ORDER BY idRecordatorio`,
@@ -487,11 +487,11 @@ exports.crearRecordatorio = async (req, res) => {
     const [resultado] = await pool.execute(
       `INSERT INTO recordatorio
         (idAgenda, nombre, color, repeticion, fechaBase, horaVencimiento,
-         prioridad, estado, archivado, nota)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         prioridad, estado, archivado, vencido, nota)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         idAgenda, datos.nombre, datos.color, datos.repeticion, datos.fechaBase,
-        datos.horaVencimiento, datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.nota,
+        datos.horaVencimiento, datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.vencido ? 1 : 0, datos.nota,
       ],
     );
 

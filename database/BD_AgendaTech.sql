@@ -164,6 +164,7 @@ create table if not exists tarea (
     prioridad enum('Alta', 'Media', 'Baja', 'Nula') not null default 'Nula',
     estado enum('Pendiente', 'Hecho') not null default 'Pendiente',
     archivado boolean not null default false,
+    vencido boolean not null default false,
     nota text null,
 
     foreign key (idAsignatura) references asignatura(idAsignatura)
@@ -183,6 +184,7 @@ create table if not exists examen (
     prioridad enum('Alta', 'Media', 'Baja', 'Nula') not null default 'Nula',
     estado enum('Pendiente', 'Hecho') not null default 'Pendiente',
     archivado boolean not null default false,
+    vencido boolean not null default false,
     nota text null,
 
     foreign key (idAsignatura) references asignatura(idAsignatura)
@@ -204,6 +206,7 @@ create table if not exists recordatorio (
     prioridad enum('Alta', 'Media', 'Baja', 'Nula') not null default 'Nula',
     estado enum('Pendiente', 'Hecho') not null default 'Pendiente',
     archivado boolean not null default false,
+    vencido boolean not null default false,
     nota text null,
 
     foreign key (idAgenda) references agenda(idAgenda)

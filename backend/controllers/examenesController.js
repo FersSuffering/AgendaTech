@@ -56,11 +56,11 @@ exports.crearExamen = async (req, res) => {
     const [resultado] = await pool.execute(
       `INSERT INTO examen
         (idAsignatura, nombre, tipo, fechaVencimiento, horaVencimiento, prioridad,
-         estado, archivado, nota)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         estado, archivado, vencido, nota)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         idAsignatura, datos.nombre, datos.tipo, datos.fechaVencimiento, datos.horaVencimiento,
-        datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.nota,
+        datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.vencido ? 1 : 0, datos.nota,
       ],
     );
 
@@ -93,11 +93,11 @@ exports.editarExamen = async (req, res) => {
     await pool.execute(
       `UPDATE examen
        SET nombre = ?, tipo = ?, fechaVencimiento = ?, horaVencimiento = ?,
-           prioridad = ?, estado = ?, archivado = ?, nota = ?
+           prioridad = ?, estado = ?, archivado = ?, vencido = ?, nota = ?
        WHERE idExamen = ?`,
       [
         datos.nombre, datos.tipo, datos.fechaVencimiento, datos.horaVencimiento,
-        datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.nota, idExamen,
+        datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.vencido ? 1 : 0, datos.nota, idExamen,
       ],
     );
 

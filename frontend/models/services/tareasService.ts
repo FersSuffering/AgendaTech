@@ -11,6 +11,7 @@ export interface DatosTareaServidor {
   prioridad: string;
   estado: string;
   archivado: boolean;
+  vencido: boolean;
   nota: string | null;
 }
 

@@ -13,7 +13,7 @@ const esIdValido = (id) => Number.isInteger(Number(id)) && Number(id) > 0;
 const validarRecordatorio = (cuerpo) => {
   const {
     nombre, color, repeticion = "Nula", fechaBase,
-    horaVencimiento = "23:59:00", prioridad = "Nula", estado = "Pendiente", archivado = false, nota = null,
+    horaVencimiento = "23:59:00", prioridad = "Nula", estado = "Pendiente", archivado = false, vencido = false, nota = null,
   } = cuerpo ?? {};
 
   if (typeof nombre !== "string" || !nombre.trim() || nombre.trim().length > 150) {
@@ -25,8 +25,8 @@ const validarRecordatorio = (cuerpo) => {
   if (!REPETICIONES.includes(repeticion) || !PRIORIDADES.includes(prioridad) || !ESTADOS.includes(estado)) {
     return { error: "La repetición, prioridad o estado no es válido." };
   }
-  if (typeof archivado !== "boolean") {
-    return { error: "El valor de archivado no es válido." };
+  if (typeof archivado !== "boolean" || typeof vencido !== "boolean") {
+    return { error: "El valor de archivado o de vencido no es válido." };
   }
   if (typeof fechaBase !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(fechaBase)) {
     return { error: "La fecha base no es válida." };
@@ -48,6 +48,7 @@ const validarRecordatorio = (cuerpo) => {
       prioridad,
       estado,
       archivado,
+      vencido,
       nota: nota?.trim() || null,
     },
   };
@@ -84,11 +85,11 @@ exports.editarRecordatorio = async (req, res) => {
     await pool.execute(
       `UPDATE recordatorio
        SET nombre = ?, color = ?, repeticion = ?, fechaBase = ?,
-           horaVencimiento = ?, prioridad = ?, estado = ?, archivado = ?, nota = ?
+           horaVencimiento = ?, prioridad = ?, estado = ?, archivado = ?, vencido = ?, nota = ?
        WHERE idRecordatorio = ?`,
       [
         datos.nombre, datos.color, datos.repeticion, datos.fechaBase,
-        datos.horaVencimiento, datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.nota,
+        datos.horaVencimiento, datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.vencido ? 1 : 0, datos.nota,
         idRecordatorio,
       ],
     );

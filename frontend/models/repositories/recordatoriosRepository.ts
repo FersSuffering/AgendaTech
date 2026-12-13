@@ -10,6 +10,7 @@ import {
   encolarOperacion,
 } from "@/models/repositories/colaSincronizacionRepository";
 import type { Recordatorio, Repeticion, Prioridad, Estado } from "@/models/jerarquia";
+import { calcularVencido } from "@/models/vencimiento";
 
 export interface NuevoRecordatorio {
   nombre: string;
@@ -35,7 +36,7 @@ export const listarRecordatoriosLocales = async (
   const db = await obtenerBaseDatos();
   return db.getAllAsync<Recordatorio>(
     `SELECT r.idRecordatorio, r.idAgenda, r.nombre, r.color, r.repeticion,
-            r.fechaBase, r.horaVencimiento, r.prioridad, r.estado, r.archivado, r.nota
+            r.fechaBase, r.horaVencimiento, r.prioridad, r.estado, r.archivado, r.vencido, r.nota
      FROM recordatorio r
      INNER JOIN agenda a ON a.idAgenda = r.idAgenda
      WHERE a.idUsuario = ? AND a.estatus = 1
@@ -64,11 +65,14 @@ export const crearRecordatorioLocal = (
       const resultado = await db.runAsync(
         `INSERT INTO recordatorio
           (idAgenda, nombre, color, repeticion, fechaBase, horaVencimiento,
-           prioridad, estado, archivado, nota)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           prioridad, estado, archivado, vencido, nota)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           agenda.idAgenda, datos.nombre, datos.color, datos.repeticion,
-          datos.fechaBase, datos.horaVencimiento, datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.nota,
+          datos.fechaBase, datos.horaVencimiento, datos.prioridad, datos.estado,
+          datos.archivado ? 1 : 0,
+          calcularVencido(datos.estado, datos.fechaBase, datos.horaVencimiento),
+          datos.nota,
         ],
       );
       idRecordatorio = resultado.lastInsertRowId;
@@ -143,12 +147,13 @@ export const editarRecordatorioLocal = (
         `UPDATE recordatorio
          SET nombre = ?, color = ?, repeticion = ?, fechaBase = ?,
              horaVencimiento = ?, prioridad = ?, estado = ?,
-             archivado = COALESCE(?, archivado), nota = ?
+             archivado = COALESCE(?, archivado), vencido = ?, nota = ?
          WHERE idRecordatorio = ?`,
         [
           datos.nombre, datos.color, datos.repeticion, datos.fechaBase,
           datos.horaVencimiento, datos.prioridad, datos.estado,
-          datos.archivado === undefined ? null : datos.archivado ? 1 : 0, datos.nota,
+          datos.archivado === undefined ? null : datos.archivado ? 1 : 0,
+          calcularVencido(datos.estado, datos.fechaBase, datos.horaVencimiento), datos.nota,
           idRecordatorio,
         ],
       );

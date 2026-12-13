@@ -104,3 +104,15 @@ export const formatearHora = (hora: string): string => {
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${sufijo}`;
 };
+
+/**
+ * Fecha y hora LOCAL del dispositivo como `YYYY-MM-DD HH:MM:SS`.
+ * Con este formato, comparar textos equivale a comparar instantes.
+ */
+export const ahoraLocal = (fecha: Date = new Date()): string => {
+  const hora = [fecha.getHours(), fecha.getMinutes(), fecha.getSeconds()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+
+  return `${fechaATexto(fecha)} ${hora}`;
+};

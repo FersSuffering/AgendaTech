@@ -2,7 +2,7 @@ import { CheckBox, Icon, Text } from "@ui-kitten/components";
 import { useRef } from "react";
 import { Alert, Animated, PanResponder, Pressable, StyleSheet, View } from "react-native";
 import {
-  BellIcon, ExamIcon, FlagIcon, RepeatIcon, TaskIcon,
+  BellIcon, ClockIcon, ExamIcon, FlagIcon, RepeatIcon, TaskIcon,
 } from "@/components/iconosFormulario";
 import { Color } from "@/constants/theme";
 import type { ElementoAgenda, TipoElemento } from "@/models/elementoAgenda";
@@ -165,7 +165,14 @@ export default function TarjetaElemento({
               <Text style={styles.nota} numberOfLines={2}>{elemento.nota}</Text>
             )}
             <View style={styles.meta}>
-              <Text style={styles.hora}>{formatoHora(elemento.hora)}</Text>
+              {/* Reloj del color de la hora; rojo si el elemento está vencido. */}
+              <View style={styles.dato}>
+                <ClockIcon
+                  fill={elemento.vencido ? Color.danger : Color.secondaryText}
+                  style={styles.iconoMeta}
+                />
+                <Text style={styles.hora}>{formatoHora(elemento.hora)}</Text>
+              </View>
               {!!elemento.repeticion && elemento.repeticion !== "Nula" && (
                 <View style={styles.dato}>
                   <RepeatIcon fill={Color.secondaryText} style={styles.iconoMeta} />

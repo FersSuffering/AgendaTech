@@ -39,7 +39,7 @@
  */
 
 /** Versión actual del esquema; se guarda en `PRAGMA user_version`. */
-export const versionEsquemaActual = 4;
+export const versionEsquemaActual = 5;
 
 /** Días de la semana válidos para una clase (versión 2 del esquema; no editar). */
 const diasSemanaV2 = [
@@ -423,5 +423,20 @@ export const migraciones: Record<number, string> = {
     ALTER TABLE recordatorioNuevo RENAME TO recordatorio;
     CREATE INDEX IF NOT EXISTS ix_recordatorio_agenda_fecha
       ON recordatorio (idAgenda, fechaBase);
+  `,
+
+  /*
+   * Versión 5: columna `vencido` (0 o 1) en tareas, exámenes y recordatorios.
+   * Un elemento está vencido si sigue en estado 'Pendiente' después de su fecha
+   * y hora de vencimiento. La app lo recalcula al abrir la agenda (ver
+   * vencidosRepository), así que todo empieza en 0.
+   */
+  5: `
+    ALTER TABLE tarea
+      ADD COLUMN vencido INTEGER NOT NULL DEFAULT 0 CHECK (vencido IN (0, 1));
+    ALTER TABLE examen
+      ADD COLUMN vencido INTEGER NOT NULL DEFAULT 0 CHECK (vencido IN (0, 1));
+    ALTER TABLE recordatorio
+      ADD COLUMN vencido INTEGER NOT NULL DEFAULT 0 CHECK (vencido IN (0, 1));
   `,
 };

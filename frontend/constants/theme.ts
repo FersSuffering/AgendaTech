@@ -17,6 +17,7 @@ export const Color = {
   inputBackground: "#F8F7FC",
   cardBorder: "#F1EFF7",
   cardShadow: "#5B43A0",
+  danger: "#E5484D",
 };
 
 /** Tema claro de Eva Design con el color primario de AgendaTech. */

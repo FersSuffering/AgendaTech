@@ -14,6 +14,7 @@ export interface DatosRecordatorioServidor {
   prioridad: string;
   estado: string;
   archivado: boolean;
+  vencido: boolean;
   nota: string | null;
 }
 

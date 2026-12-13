@@ -2,13 +2,14 @@ import { Text } from "@ui-kitten/components";
 import { Pressable, ScrollView, StyleSheet } from "react-native";
 import { Color } from "@/constants/theme";
 
-/** Opciones del filtro de la agenda: "Todos" o un estado concreto. */
-export type FiltroAgenda = "Todos" | "Pendiente" | "Hecho" | "Archivado";
+/** Opciones del filtro de la agenda: "Todos", un estado, "Vencido" o "Archivado". */
+export type FiltroAgenda = "Todos" | "Pendiente" | "Hecho" | "Vencido" | "Archivado";
 
 export const OPCIONES_FILTRO: { valor: FiltroAgenda; etiqueta: string }[] = [
   { valor: "Todos", etiqueta: "Todos" },
   { valor: "Pendiente", etiqueta: "Pendientes" },
   { valor: "Hecho", etiqueta: "Hechos" },
+  { valor: "Vencido", etiqueta: "Vencidos" },
   { valor: "Archivado", etiqueta: "Archivados" },
 ];
 

@@ -74,6 +74,8 @@ export interface Tarea {
   estado: Estado;
   /** Independiente del estado; el servidor lo envía como 0/1. */
   archivado: boolean | number;
+  /** Sigue Pendiente después de su fecha y hora de vencimiento (lo registra la app). */
+  vencido: boolean | number;
   nota: string | null;
 }
 
@@ -89,6 +91,8 @@ export interface Examen {
   estado: Estado;
   /** Independiente del estado; el servidor lo envía como 0/1. */
   archivado: boolean | number;
+  /** Sigue Pendiente después de su fecha y hora de vencimiento (lo registra la app). */
+  vencido: boolean | number;
   nota: string | null;
 }
 
@@ -105,6 +109,8 @@ export interface Recordatorio {
   estado: Estado;
   /** Independiente del estado; el servidor lo envía como 0/1. */
   archivado: boolean | number;
+  /** Sigue Pendiente después de su fecha y hora de vencimiento (lo registra la app). */
+  vencido: boolean | number;
   nota: string | null;
 }
 

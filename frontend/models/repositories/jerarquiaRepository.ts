@@ -107,10 +107,11 @@ const esquemaTarea: EsquemaTabla<Tarea> = {
     "prioridad",
     "estado",
     "archivado",
+    "vencido",
     "nota",
   ],
   nombreUnico: false,
-  conservarSiFalta: { archivado: 0 },
+  conservarSiFalta: { archivado: 0, vencido: 0 },
   valores: (f) => [
     f.nombre,
     f.fechaVencimiento,
@@ -118,6 +119,7 @@ const esquemaTarea: EsquemaTabla<Tarea> = {
     f.prioridad,
     f.estado,
     f.archivado === undefined ? undefined : aEntero(f.archivado),
+    f.vencido === undefined ? undefined : aEntero(f.vencido),
     f.nota,
   ],
 };
@@ -134,10 +136,11 @@ const esquemaExamen: EsquemaTabla<Examen> = {
     "prioridad",
     "estado",
     "archivado",
+    "vencido",
     "nota",
   ],
   nombreUnico: false,
-  conservarSiFalta: { archivado: 0 },
+  conservarSiFalta: { archivado: 0, vencido: 0 },
   valores: (f) => [
     f.nombre,
     f.tipo,
@@ -146,6 +149,7 @@ const esquemaExamen: EsquemaTabla<Examen> = {
     f.prioridad,
     f.estado,
     f.archivado === undefined ? undefined : aEntero(f.archivado),
+    f.vencido === undefined ? undefined : aEntero(f.vencido),
     f.nota,
   ],
 };
@@ -163,10 +167,11 @@ const esquemaRecordatorio: EsquemaTabla<Recordatorio> = {
     "prioridad",
     "estado",
     "archivado",
+    "vencido",
     "nota",
   ],
   nombreUnico: false,
-  conservarSiFalta: { archivado: 0 },
+  conservarSiFalta: { archivado: 0, vencido: 0 },
   valores: (f) => [
     f.nombre,
     f.color,
@@ -176,6 +181,7 @@ const esquemaRecordatorio: EsquemaTabla<Recordatorio> = {
     f.prioridad,
     f.estado,
     f.archivado === undefined ? undefined : aEntero(f.archivado),
+    f.vencido === undefined ? undefined : aEntero(f.vencido),
     f.nota,
   ],
 };

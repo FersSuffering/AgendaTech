@@ -18,6 +18,8 @@ export interface ElementoAgenda {
   prioridad: Prioridad;
   estado: Estado;
   archivado: boolean;
+  /** Sigue Pendiente después de su fecha y hora de vencimiento. */
+  vencido: boolean;
   /** Color del recordatorio, o de la asignatura en tareas y exámenes. */
   color: string;
   /** Solo recordatorios. */

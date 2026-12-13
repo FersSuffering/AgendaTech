@@ -12,7 +12,7 @@ const ESTADOS = ["Pendiente", "Hecho"];
 const validarTarea = (cuerpo) => {
   const {
     nombre, fechaVencimiento, horaVencimiento = "23:59:00", prioridad = "Nula",
-    estado = "Pendiente", archivado = false, nota = null,
+    estado = "Pendiente", archivado = false, vencido = false, nota = null,
   } = cuerpo ?? {};
 
   if (typeof nombre !== "string" || !nombre.trim() || nombre.trim().length > 150) {
@@ -21,8 +21,8 @@ const validarTarea = (cuerpo) => {
   if (!PRIORIDADES.includes(prioridad) || !ESTADOS.includes(estado)) {
     return { error: "La prioridad o el estado no es válido." };
   }
-  if (typeof archivado !== "boolean") {
-    return { error: "El valor de archivado no es válido." };
+  if (typeof archivado !== "boolean" || typeof vencido !== "boolean") {
+    return { error: "El valor de archivado o de vencido no es válido." };
   }
   if (typeof fechaVencimiento !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(fechaVencimiento)) {
     return { error: "La fecha de vencimiento no es válida." };
@@ -42,6 +42,7 @@ const validarTarea = (cuerpo) => {
       prioridad,
       estado,
       archivado,
+      vencido,
       nota: nota?.trim() || null,
     },
   };
@@ -88,11 +89,11 @@ exports.crearTarea = async (req, res) => {
     const [resultado] = await pool.execute(
       `INSERT INTO tarea
         (idAsignatura, nombre, fechaVencimiento, horaVencimiento, prioridad,
-         estado, archivado, nota)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         estado, archivado, vencido, nota)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         idAsignatura, datos.nombre, datos.fechaVencimiento, datos.horaVencimiento,
-        datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.nota,
+        datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.vencido ? 1 : 0, datos.nota,
       ],
     );
 
@@ -125,11 +126,11 @@ exports.editarTarea = async (req, res) => {
     await pool.execute(
       `UPDATE tarea
        SET nombre = ?, fechaVencimiento = ?, horaVencimiento = ?, prioridad = ?,
-           estado = ?, archivado = ?, nota = ?
+           estado = ?, archivado = ?, vencido = ?, nota = ?
        WHERE idTarea = ?`,
       [
         datos.nombre, datos.fechaVencimiento, datos.horaVencimiento, datos.prioridad,
-        datos.estado, datos.archivado ? 1 : 0, datos.nota, idTarea,
+        datos.estado, datos.archivado ? 1 : 0, datos.vencido ? 1 : 0, datos.nota, idTarea,
       ],
     );
 

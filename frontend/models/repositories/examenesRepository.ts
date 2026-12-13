@@ -11,6 +11,7 @@ import {
   encolarOperacion,
 } from "@/models/repositories/colaSincronizacionRepository";
 import type { Estado, Examen, Prioridad, TipoExamen } from "@/models/jerarquia";
+import { calcularVencido } from "@/models/vencimiento";
 
 export interface NuevoExamen {
   /** Identificador LOCAL de la asignatura. Al editar no cambia (se ignora). */
@@ -42,7 +43,7 @@ export const listarExamenesLocales = async (idUsuario: number): Promise<ExamenLi
   const db = await obtenerBaseDatos();
   return db.getAllAsync<ExamenListado>(
     `SELECT t.idExamen, t.idAsignatura, t.nombre, t.tipo, t.fechaVencimiento, t.horaVencimiento,
-            t.prioridad, t.estado, t.archivado, t.nota,
+            t.prioridad, t.estado, t.archivado, t.vencido, t.nota,
             s.nombre AS asignatura, s.color AS color
      FROM examen t
      INNER JOIN asignatura s ON s.idAsignatura = t.idAsignatura
@@ -79,11 +80,12 @@ export const crearExamenLocal = (idUsuario: number, datos: NuevoExamen): Promise
       const resultado = await db.runAsync(
         `INSERT INTO examen
           (idAsignatura, nombre, tipo, fechaVencimiento, horaVencimiento, prioridad,
-           estado, archivado, nota)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           estado, archivado, vencido, nota)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           datos.idAsignatura, datos.nombre, datos.tipo ?? "Escrito", datos.fechaVencimiento,
-          datos.horaVencimiento, datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.nota,
+          datos.horaVencimiento, datos.prioridad, datos.estado, datos.archivado ? 1 : 0,
+          calcularVencido(datos.estado, datos.fechaVencimiento, datos.horaVencimiento), datos.nota,
         ],
       );
       idExamen = resultado.lastInsertRowId;
@@ -152,11 +154,12 @@ export const editarExamenLocal = (
       await db.runAsync(
         `UPDATE examen
          SET nombre = ?, tipo = COALESCE(?, tipo), fechaVencimiento = ?, horaVencimiento = ?, prioridad = ?,
-             estado = ?, archivado = COALESCE(?, archivado), nota = ?
+             estado = ?, archivado = COALESCE(?, archivado), vencido = ?, nota = ?
          WHERE idExamen = ?`,
         [
           datos.nombre, datos.tipo ?? null, datos.fechaVencimiento, datos.horaVencimiento, datos.prioridad,
           datos.estado, datos.archivado === undefined ? null : datos.archivado ? 1 : 0,
+          calcularVencido(datos.estado, datos.fechaVencimiento, datos.horaVencimiento),
           datos.nota, idExamen,
         ],
       );

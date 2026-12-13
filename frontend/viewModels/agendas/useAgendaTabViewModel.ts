@@ -7,7 +7,7 @@
  * sincronización.
  */
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { FiltroAgenda } from "@/components/agendas/filtroEstados";
 import type { ElementoAgenda } from "@/models/elementoAgenda";
@@ -24,6 +24,7 @@ import {
   eliminarRecordatorioLocal,
   listarRecordatoriosLocales,
 } from "@/models/repositories/recordatoriosRepository";
+import { refrescarVencidos } from "@/models/repositories/vencidosRepository";
 import {
   cambiarArchivadoTareaLocal,
   cambiarEstadoTareaLocal,
@@ -45,14 +46,20 @@ export function useAgendaTabViewModel() {
   const { version, sincronizar } = useSync();
   const router = useRouter();
   const idUsuario = usuario?.idUsuario;
+  // Referencia estable: `cargar` no debe cambiar si cambia la función de sincronizar.
+  const sincronizarRef = useRef(sincronizar);
+  sincronizarRef.current = sincronizar;
 
   const [elementos, setElementos] = useState<ElementoAgenda[]>([]);
   const [cargando, setCargando] = useState(true);
-  const [filtro, setFiltro] = useState<FiltroAgenda>("Todos");
+  const [filtro, setFiltro] = useState<FiltroAgenda>("Pendiente");
 
   const cargar = useCallback(async () => {
     if (idUsuario === undefined) return;
     try {
+      // Primero se registra lo que ya venció; si algo cambió, se sincroniza.
+      if (await refrescarVencidos(idUsuario) > 0) sincronizarRef.current();
+
       const [recordatorios, tareas, examenes] = await Promise.all([
         listarRecordatoriosLocales(idUsuario),
         listarTareasLocales(idUsuario),
@@ -63,17 +70,17 @@ export function useAgendaTabViewModel() {
         ...recordatorios.map((r): ElementoAgenda => ({
           tipo: "Recordatorio", id: r.idRecordatorio, nombre: r.nombre, nota: r.nota,
           fecha: r.fechaBase, hora: r.horaVencimiento, prioridad: r.prioridad,
-          estado: r.estado, archivado: !!r.archivado, color: r.color, repeticion: r.repeticion,
+          estado: r.estado, archivado: !!r.archivado, vencido: !!r.vencido, color: r.color, repeticion: r.repeticion,
         })),
         ...tareas.map((t): ElementoAgenda => ({
           tipo: "Tarea", id: t.idTarea, nombre: t.nombre, nota: t.nota,
           fecha: t.fechaVencimiento, hora: t.horaVencimiento, prioridad: t.prioridad,
-          estado: t.estado, archivado: !!t.archivado, color: t.color, asignatura: t.asignatura,
+          estado: t.estado, archivado: !!t.archivado, vencido: !!t.vencido, color: t.color, asignatura: t.asignatura,
         })),
         ...examenes.map((e): ElementoAgenda => ({
           tipo: "Examen", id: e.idExamen, nombre: e.nombre, nota: e.nota,
           fecha: e.fechaVencimiento, hora: e.horaVencimiento, prioridad: e.prioridad,
-          estado: e.estado, archivado: !!e.archivado, color: e.color, asignatura: e.asignatura,
+          estado: e.estado, archivado: !!e.archivado, vencido: !!e.vencido, color: e.color, asignatura: e.asignatura,
         })),
       ];
 
@@ -94,19 +101,28 @@ export function useAgendaTabViewModel() {
     }
   }, [idUsuario]);
 
-  useFocusEffect(useCallback(() => { cargar(); }, [cargar]));
+  // Al enfocar la pestaña se recarga y, mientras está a la vista, se revisa cada
+  // medio minuto si algo llegó a su hora de vencimiento.
+  useFocusEffect(useCallback(() => {
+    cargar();
+    const temporizador = setInterval(cargar, 30_000);
+    return () => clearInterval(temporizador);
+  }, [cargar]));
   useEffect(() => { cargar(); }, [version, cargar]);
 
   const hoy = fechaATexto(new Date());
 
   /**
    * Elementos que cumplen el filtro. "Todos" no filtra nada; "Archivados"
-   * muestra los archivados; "Pendientes" y "Hechos" solo los no archivados.
+   * muestra los archivados; "Pendientes", "Hechos" y "Vencidos" solo los no
+   * archivados. Un elemento vencido sigue siendo Pendiente, así que aparece
+   * en "Pendientes" y en "Todos" además de en "Vencidos".
    */
   const filtrados = useMemo(() => {
     switch (filtro) {
       case "Todos": return elementos;
       case "Archivado": return elementos.filter((e) => e.archivado);
+      case "Vencido": return elementos.filter((e) => !e.archivado && e.vencido);
       default: return elementos.filter((e) => !e.archivado && e.estado === filtro);
     }
   }, [elementos, filtro]);
