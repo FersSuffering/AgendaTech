@@ -114,6 +114,15 @@ export const AsignaturasIcon = ({ selected, ...props }: CustomIconProps) => (
   />
 );
 
+export const NotificacionesIcon = ({ selected, ...props }: CustomIconProps) => (
+  <Icon
+    {...props}
+    name={selected ? "bell" : "bell-outline"}
+    fill={Color.primary}
+    style={estiloMenu(props.style)}
+  />
+);
+
 /* -------------------------------------------------------------------------- */
 /* Encabezados, botones y acciones (regresar, crear, guardar, editar, etc.)    */
 /* -------------------------------------------------------------------------- */

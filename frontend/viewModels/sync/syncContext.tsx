@@ -29,6 +29,7 @@ import {
   type EstadoSincronizacion,
   type OperacionRechazada,
 } from "@/models/services/sincronizacionService";
+import { solicitarReprogramacion } from "@/models/services/notificacionesService";
 import { useAuth } from "@/viewModels/auth/authContext";
 import { irSinHistorial } from "@/viewModels/auth/navegacionSesion";
 
@@ -129,6 +130,12 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
    * cambios hechos mientras tanto.
    */
   const sincronizar = useCallback(async () => {
+    // Cada cambio local, al volver a primer plano y cada ciclo pasan por aquí:
+    // se recalculan los avisos del dispositivo (agrupados y sin repetir trabajo).
+    if (idUsuarioRef.current !== undefined) {
+      solicitarReprogramacion(idUsuarioRef.current);
+    }
+
     if (enCursoRef.current) {
       repetirRef.current = true;
       return;
@@ -157,6 +164,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         setEstado(resultado.estado);
         setPendientes(resultado.pendientes);
         setVersion((actual) => actual + 1);
+
+        // La descarga pudo traer clases, tareas o exámenes nuevos o cambiados.
+        solicitarReprogramacion(id);
 
         if (resultado.rechazadas.length > 0) {
           avisarCambiosRechazados(resultado.rechazadas);

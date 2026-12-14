@@ -10,12 +10,16 @@ import { Stack } from "expo-router";
 import AvisoHost from "@/components/avisoHost";
 import customMapping from "@/constants/customMapping";
 import { LightTheme } from "@/constants/theme";
+import { configurarNotificaciones } from "@/models/services/notificacionesService";
 import { AuthProvider } from "@/viewModels/auth/authContext";
 import { SyncProvider } from "@/viewModels/sync/syncContext";
 
 export const unstable_settings = {
   anchor: "(tabs)",
 };
+
+// Cómo se muestran los avisos con la app abierta (debe fijarse al arrancar).
+configurarNotificaciones();
 
 export default function RootLayout() {
   return (

@@ -18,6 +18,7 @@ import {
 } from "@/models/repositories/sesionRepository";
 import * as authService from "@/models/services/authService";
 import { esErrorDeConexion } from "@/models/services/errorApi";
+import { cancelarNotificaciones } from "@/models/services/notificacionesService";
 import type { PerfilUsuario } from "@/models/usuario";
 
 /** Valor que el contexto de autenticación comparte con las vistas. */
@@ -137,6 +138,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    */
   const cerrarSesion = async () => {
     await authService.cerrarSesion();
+
+    // Los avisos de este usuario no deben sonar mientras no haya sesión ni para otro usuario.
+    await cancelarNotificaciones();
 
     try {
       await borrarPerfilGuardado();

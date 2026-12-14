@@ -9,6 +9,7 @@ import BotonPrimario from "@/components/botonPrimario";
 import {
   AgendasIcon,
   AsignaturasIcon,
+  NotificacionesIcon,
   SemestresIcon,
 } from "@/components/icons";
 import Tarjeta from "@/components/tarjeta";
@@ -20,11 +21,13 @@ export default function ConfiguracionView() {
     nombreCompleto,
     correo,
     cargando,
-    indiceSeleccionado,
-    setIndiceSeleccionado,
+    indiceTerminos,
+    indicePersonalizacion,
+    seleccionar,
     irAAgendas,
     irASemestres,
     irAAsignaturas,
+    irANotificaciones,
     manejarCierreSesion,
   } = useConfiguracionViewModel();
 
@@ -65,8 +68,8 @@ export default function ConfiguracionView() {
           <Menu
             scrollEnabled={false}
             bounces={false}
-            selectedIndex={indiceSeleccionado}
-            onSelect={(indice) => setIndiceSeleccionado(indice)}
+            selectedIndex={indiceTerminos}
+            onSelect={(indice) => seleccionar(0, indice)}
           >
             {/* OPCIÓN AGENDAS */}
             <MenuItem
@@ -74,7 +77,7 @@ export default function ConfiguracionView() {
               accessoryLeft={(props) => (
                 <AgendasIcon
                   {...props}
-                  selected={indiceSeleccionado?.row === 0}
+                  selected={indiceTerminos?.row === 0}
                 />
               )}
               onPress={irAAgendas}
@@ -87,7 +90,7 @@ export default function ConfiguracionView() {
               accessoryLeft={(props) => (
                 <SemestresIcon
                   {...props}
-                  selected={indiceSeleccionado?.row === 1}
+                  selected={indiceTerminos?.row === 1}
                 />
               )}
               onPress={irASemestres}
@@ -100,7 +103,7 @@ export default function ConfiguracionView() {
               accessoryLeft={(props) => (
                 <AsignaturasIcon
                   {...props}
-                  selected={indiceSeleccionado?.row === 2}
+                  selected={indiceTerminos?.row === 2}
                 />
               )}
               onPress={irAAsignaturas}
@@ -114,11 +117,21 @@ export default function ConfiguracionView() {
           <Menu
             scrollEnabled={false}
             bounces={false}
-            selectedIndex={indiceSeleccionado}
-            onSelect={(indice) => setIndiceSeleccionado(indice)}
+            selectedIndex={indicePersonalizacion}
+            onSelect={(indice) => seleccionar(1, indice)}
           >
             {/* OPCIÓN NOTIFICACIONES */}
-            {/* AÑADIR MenuItem para Notificaciones */}
+            <MenuItem
+              title={() => <Text category="h6">Notificaciones</Text>}
+              accessoryLeft={(props) => (
+                <NotificacionesIcon
+                  {...props}
+                  selected={indicePersonalizacion?.row === 0}
+                />
+              )}
+              onPress={irANotificaciones}
+              style={styles.opcionMenu}
+            />
           </Menu>
         </Tarjeta>
       </View>

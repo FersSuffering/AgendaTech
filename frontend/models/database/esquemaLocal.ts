@@ -39,7 +39,7 @@
  */
 
 /** Versión actual del esquema; se guarda en `PRAGMA user_version`. */
-export const versionEsquemaActual = 8;
+export const versionEsquemaActual = 10;
 
 /** Días de la semana válidos para una clase (versión 2 del esquema; no editar). */
 const diasSemanaV2 = [
@@ -464,5 +464,34 @@ export const migraciones: Record<number, string> = {
    */
   8: `
     ALTER TABLE recordatorio DROP COLUMN serie;
+  `,
+
+  /*
+   * Versión 9: preferencias de notificaciones locales, una fila por usuario.
+   * Solo existen en el dispositivo (no se sincronizan con el servidor): cada
+   * teléfono decide si avisa y con cuánta antelación. Empiezan apagadas.
+   */
+  9: `
+    CREATE TABLE preferenciaNotificaciones (
+      idUsuario INTEGER PRIMARY KEY,
+      activadas INTEGER NOT NULL DEFAULT 0 CHECK (activadas IN (0, 1)),
+      minutosClase INTEGER NOT NULL DEFAULT 15 CHECK (minutosClase >= 0),
+      minutosElementos INTEGER NOT NULL DEFAULT 1440 CHECK (minutosElementos >= 0)
+    );
+  `,
+
+  /*
+   * Versión 10: se quita "a la hora exacta" (0 min) de las antelaciones y se
+   * agrega `horaAvisoDias`: hora del aviso (minutos desde medianoche) cuando se
+   * avisa 1 o 2 días antes. Los valores que ya no existen pasan al por defecto.
+   */
+  10: `
+    ALTER TABLE preferenciaNotificaciones
+      ADD COLUMN horaAvisoDias INTEGER NOT NULL DEFAULT 540
+      CHECK (horaAvisoDias >= 0 AND horaAvisoDias < 1440);
+    UPDATE preferenciaNotificaciones SET minutosClase = 15
+      WHERE minutosClase NOT IN (5, 10, 15, 30, 60);
+    UPDATE preferenciaNotificaciones SET minutosElementos = 1440
+      WHERE minutosElementos NOT IN (60, 180, 1440, 2880);
   `,
 };

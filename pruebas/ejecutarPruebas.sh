@@ -31,3 +31,4 @@ if [ ! -f "$SALIDA/build/models/repositories/agendasRepository.js" ]; then
 fi
 
 node --no-warnings "$RAIZ/pruebas/pruebasOffline.js" "$SALIDA/build"
+node --no-warnings "$RAIZ/pruebas/pruebasNotificaciones.js" "$SALIDA/build"

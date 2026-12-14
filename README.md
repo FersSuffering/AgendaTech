@@ -200,6 +200,27 @@ viewModels/sync/        SyncProvider: decide cuándo sincronizar (red, primer pl
 - **Nuevas tablas locales:** se agregan con una versión nueva en `models/database/esquemaLocal.ts`. Una versión ya distribuida no se edita.
 - **Rutas privadas:** los layouts de `(tabs)` y `(conf)` redirigen al login si no hay sesión (`useProteccionSesion`).
 
+## Notificaciones locales
+
+Los avisos los programa la propia app en el sistema operativo (`expo-notifications`) a partir de lo que ya hay en SQLite. **No usan servidor ni push remoto**: funcionan sin conexión y con la app cerrada, y no necesitan cuenta de pago de Apple. Instalación (una vez, desde `frontend/`): `npx expo install expo-notifications`.
+
+```
+models/notificaciones.ts                                      Lógica pura: qué avisos se programan y con qué texto.
+models/repositories/preferenciasNotificacionesRepository.ts   Preferencias del usuario (solo en el dispositivo).
+models/services/notificacionesService.ts                      Permiso del sistema y programación con expo-notifications.
+viewModels/notificaciones/useNotificacionesViewModel.ts       Estado y acciones de la pantalla.
+app/(conf)/notificaciones.tsx                                 Pantalla (Ajustes > Notificaciones).
+```
+
+- **Qué avisa:** clases ("X minutos antes", según su repetición, sin las excepciones ni después del fin del semestre) y tareas, exámenes y recordatorios **pendientes** (no hechos ni archivados) antes de su vencimiento. Las repeticiones de recordatorios avisan en cada fecha que les toca.
+- **Preferencias:** apagadas por defecto; al activarlas se pide el permiso del sistema. Antelación de clases: 5, 10, 15, 30 o 60 min. Antelación de tareas, exámenes y recordatorios: 1 h, 3 h, 1 día o 2 días; con 1 o 2 días se elige la hora del aviso (selector `components/campoHora.tsx`). Se guardan en la tabla local `preferenciaNotificaciones` (versión 10 del esquema) y no se sincronizan con el servidor.
+- **Formato:** tareas y exámenes: `Examen de Física: Unidad 2` / `Vence mañana a las 10:00 a.m.`; clases: `Clase de Física` / `Empieza en 15 minutos`.
+- **Cuándo se recalculan:** cada vez que se llama a `SyncProvider.sincronizar` (todo cambio local, volver a primer plano, recuperar la red) y al terminar cada ciclo de sincronización. Las peticiones se agrupan (800 ms) y, si la lista resultante es idéntica a la ya programada, no se hace nada. Al cerrar sesión se cancela todo.
+- **Límite de iOS (64 avisos):** se programan como máximo 60, los más cercanos, con prioridad para tareas, exámenes y recordatorios (hasta 30) sobre las clases. La ventana avanza sola cada vez que se abre la app; si no se abre durante muchos días, los avisos pueden agotarse hasta la siguiente apertura.
+- **Horas tranquilas:** un aviso de tareas, exámenes o recordatorios entre las 22:00 y las 07:00 se pasa a las 07:00, salvo que eso ya sea después del vencimiento (la hora de vencimiento por defecto es 23:59). No se programa un aviso cuya hora ya pasó (una tarea que vence mañana a las 10:00 con "1 día antes" no avisa si ya son las 10:01 de hoy).
+- **Cambios desde otro dispositivo:** el aviso de este teléfono se actualiza cuando la app sincroniza, no al instante.
+- **Web:** los avisos programados no existen en web; todo queda como no-op.
+
 ## Convenciones
 
 - **camelCase** para archivos, carpetas, variables, funciones y estilos.
@@ -216,4 +237,4 @@ viewModels/sync/        SyncProvider: decide cuándo sincronizar (red, primer pl
 - Asignaturas: se administran las del semestre activo.
 - Los estados de tareas, exámenes y recordatorios son `Pendiente`, `Hecho` y `Archivado` (por defecto `Pendiente`).
 
-**Pendiente (por etapas):** tareas y vista Agenda (por día, con "Vencido" y filtros Todo / Hecho / Pendientes / Archivado), clases y Horario, exámenes, recordatorios, Inicio completo y notificaciones, compilación para iOS.
+**Pendiente (por etapas):** tareas y vista Agenda (por día, con "Vencido" y filtros Todo / Hecho / Pendientes / Archivado), clases y Horario, exámenes, recordatorios, Inicio completo, compilación para iOS.
