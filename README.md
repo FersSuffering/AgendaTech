@@ -4,7 +4,7 @@
 
 Aplicación móvil de agenda escolar: agendas, semestres, asignaturas, horario, tareas, exámenes y recordatorios. Funciona sin conexión (Offline First) y se sincroniza con el servidor cuando hay red.
 
-- **Frontend:** React Native con Expo (Expo Router, UI Kitten, `expo-sqlite`). En desarrollo se prueba con Expo Go.
+- **Frontend:** React Native con Expo (Expo Router, UI Kitten, `expo-sqlite`). Se prueba con Expo Go en desarrollo y se distribuye como APK de Android.
 - **Backend:** Node.js (Express) + MySQL 8.4, todo en Docker, con nginx como único punto de entrada.
 
 ## Estructura del repositorio
@@ -20,19 +20,76 @@ AgendaTech/
 └── .env.example      Plantilla de variables de entorno
 ```
 
-## Puesta en marcha
+## Instalar la app (APK de Android)
 
-### 1. Backend (Docker)
+Si solo quieres probar la app en un teléfono Android, no necesitas instalar nada de desarrollo:
 
-1. Copia `.env.example` a `.env` en la raíz y completa los valores:
+1. Abre [esta página de la compilación en Expo](https://expo.dev/accounts/ferssuffering/projects/AgendaTech/builds/b8920f08-5dac-4d9f-acc5-9d3ab372d6fa) desde el teléfono y toca **Install** (descarga el `.apk`). También puedes escanear el código QR de esa página.
+2. Si Android lo pide, permite instalar apps de orígenes desconocidos para el navegador o gestor de archivos que usaste.
+3. Abre **AgendaTech** y acepta el permiso de notificaciones cuando quieras activar los avisos.
+
+La app **necesita un backend en marcha** para registrarse, iniciar sesión y sincronizar (ver [Backend](#2-backend-docker)). La dirección del servidor se fija **al compilar** el APK con `EXPO_PUBLIC_API_URL`; si tu servidor tiene otra IP o dominio, hay que generar un APK nuevo (ver [Generar el APK](#generar-el-apk)). Una vez iniciada la sesión, la app funciona sin conexión.
+
+## Dependencias
+
+### Herramientas necesarias
+
+| Herramienta | Versión | Para qué |
+| --- | --- | --- |
+| [Node.js](https://nodejs.org/) | 22 o superior (LTS) | Frontend, pruebas y backend sin Docker |
+| npm | el que trae Node | Instalar paquetes |
+| [Docker](https://docs.docker.com/get-docker/) con Docker Compose v2 | reciente | Backend (MySQL + API + nginx) |
+| [Expo Go](https://expo.dev/go) *o* el APK | SDK 58 | Probar la app en el teléfono |
+| Cuenta de [Expo](https://expo.dev/) y `eas-cli` (`npm i -g eas-cli`) | `>= 16.0.0` | Solo para generar un APK nuevo |
+
+### Backend (`backend/package.json`)
+
+| Paquete | Versión | Uso |
+| --- | --- | --- |
+| `express` | ^5.3.0 | API REST |
+| `mysql2` | ^3.24.6 | Conexión a MySQL |
+| `jsonwebtoken` | ^9.0.3 | Token de sesión (JWT) |
+| `bcrypt` | ^6.0.0 | Cifrado de contraseñas |
+| `nodemailer` | ^10.5.0 | Envío del código de recuperación |
+| `cors` | ^2.8.6 | Peticiones desde la app |
+| `dotenv` | ^18.0.10 | Variables de entorno |
+| `nodemon` (desarrollo) | ^3.1.14 | Reinicio automático con `npm run dev` |
+
+Con Docker no hace falta instalarlas a mano: el `Dockerfile` ejecuta `npm ci --omit=dev`.
+
+### Frontend (`frontend/package.json`)
+
+| Grupo | Paquetes |
+| --- | --- |
+| Base | `expo ~58.1.1`, `react 19.3.0`, `react-native 0.88.1`, `expo-router ^58.0.34`, `expo-status-bar` |
+| Navegación | `@react-navigation/native`, `@react-navigation/bottom-tabs`, `react-native-screens`, `react-native-safe-area-context` |
+| Interfaz | `@ui-kitten/components`, `@ui-kitten/eva-icons`, `@eva-design/eva`, `@ui-kitten/metro-config`, `react-native-svg`, `react-native-reanimated`, `@react-native-community/datetimepicker` |
+| Datos y sistema | `expo-sqlite` (base local Offline First), `expo-secure-store` (token), `expo-network`, `expo-notifications` (avisos locales), `expo-build-properties` |
+| Desarrollo | `typescript ~6.0.3`, `@types/react` |
+
+Se instalan todas con `npm install` dentro de `frontend/`.
+
+## Instalación y ejecución desde el código
+
+### 1. Clonar o descomprimir
+
+Descomprime el proyecto (o clónalo) y entra a la carpeta raíz, la que contiene `backend/`, `frontend/` y `docker-compose.yml`.
+
+### 2. Backend (Docker)
+
+1. Copia la plantilla de variables y complétala:
+
+   ```bash
+   cp .env.example .env
+   ```
 
    | Variable | Uso |
    | --- | --- |
    | `NGINX_PORT` | Puerto público de nginx (por defecto 80) |
    | `MYSQL_ROOT_PASSWORD` | Contraseña de root de MySQL |
    | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Base de datos y usuario de la API |
-   | `JWT_SECRET`, `JWT_EXPIRES_IN` | Firma y duración del token de sesión (por ejemplo `5d`) |
-   | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM` | Envío del código de recuperación de contraseña |
+   | `JWT_SECRET`, `JWT_EXPIRES_IN` | Firma y duración del token de sesión (por ejemplo `5d`). `JWT_SECRET` debe ser un texto largo y aleatorio |
+   | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM` | Envío del código de recuperación de contraseña (con Gmail, usa una contraseña de aplicación) |
 
    Los archivos `.env` contienen secretos: no se suben al repositorio ni se comparten.
 
@@ -42,20 +99,44 @@ AgendaTech/
    docker compose up -d --build
    ```
 
-   Se crean tres contenedores: `db` (MySQL), `backend` (Express, sin puerto expuesto) y `nginx` (puerto `NGINX_PORT`). MySQL queda disponible solo en el equipo, en `127.0.0.1:3307`, por si quieres conectar Workbench o VS Code.
+   Se crean tres contenedores: `db` (MySQL 8.4), `backend` (Express, sin puerto expuesto) y `nginx` (puerto `NGINX_PORT`). MySQL queda disponible solo en el equipo, en `127.0.0.1:3307`, por si quieres conectar Workbench o VS Code.
 
 3. Comprueba que responde: `http://localhost/` devuelve `{"mensaje":"API AgendaTech funcionando correctamente."}`.
 
-El script `database/BD_AgendaTech.sql` se ejecuta **solo la primera vez**, cuando el volumen de MySQL está vacío. Para recrear la base desde cero:
+Comandos útiles:
+
+```bash
+docker compose ps                 # estado de los contenedores
+docker compose logs -f backend    # registro de peticiones de la API
+docker compose down               # detener (conserva los datos)
+```
+
+El script `database/BD_AgendaTech.sql` se ejecuta **solo la primera vez**, cuando el volumen de MySQL está vacío. Para recrear la base desde cero (borra todos los datos):
 
 ```bash
 docker compose down -v
 docker compose up -d --build
 ```
 
-### 2. Frontend (Expo Go)
+**Sin Docker (opcional):** necesitas un MySQL 8 con el esquema cargado (`mysql -u root -p < database/BD_AgendaTech.sql`) y las mismas variables en `backend/.env` (`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `SMTP_*`, `EMAIL_FROM`, `PORT`). Luego:
 
-1. Copia `frontend/.env.example` a `frontend/.env` y pon en `EXPO_PUBLIC_API_URL` la IP de tu PC en la red Wi-Fi, sin puerto (nginx usa el 80). El teléfono y la PC deben estar en la misma red.
+```bash
+cd backend
+npm install
+npm run dev     # desarrollo, con nodemon
+npm start       # producción
+```
+
+### 3. Frontend (Expo Go)
+
+1. Crea `frontend/.env` con la dirección del servidor: la IP de tu PC en la red Wi-Fi, sin puerto (nginx usa el 80). El teléfono y la PC deben estar en la misma red.
+
+   ```
+   EXPO_PUBLIC_API_URL=http://192.168.1.50
+   ```
+
+   Si no se define, se usa el valor de respaldo de `frontend/constants/api.ts`.
+
 2. Instala y arranca (tras cambiar el `.env`, usa `-c` para limpiar la caché):
 
    ```bash
@@ -64,11 +145,27 @@ docker compose up -d --build
    npx expo start -c
    ```
 
-3. Escanea el código QR con Expo Go.
+3. Escanea el código QR con Expo Go (o pulsa `a` para abrir un emulador de Android).
 
-### 3. Pruebas
+Otros scripts: `npm run android`, `npm run ios` y `npm run web` (en web no hay avisos programados).
 
-Verifican la lógica de sincronización con una base SQLite real y un servidor simulado con las reglas del backend. Requieren Node 22 o superior y `npm install` hecho en `frontend/`.
+> En Windows, si el teléfono no llega al servidor, permite el puerto 80 en el firewall. Android permite HTTP sin cifrar en esta app (`usesCleartextTraffic`); en producción usa HTTPS.
+
+### Generar el APK
+
+El perfil `apk` de `frontend/eas.json` produce un `.apk` instalable (distribución interna). Desde `frontend/`:
+
+```bash
+npm install -g eas-cli
+eas login
+eas build -p android --profile apk
+```
+
+El `.env` se lee en la compilación: antes de generarlo, pon en `EXPO_PUBLIC_API_URL` la dirección **a la que el teléfono podrá llegar** (IP de tu PC en la Wi-Fi o el dominio del servidor). Al terminar, EAS entrega un enlace de descarga como el de la sección [Instalar la app](#instalar-la-app-apk-de-android).
+
+### 4. Pruebas
+
+Verifican la lógica de sincronización y de notificaciones con una base SQLite real y un servidor simulado con las reglas del backend. Requieren Node 22 o superior (usa `node:sqlite`) y `npm install` hecho en `frontend/`; para las pruebas contra el backend real, también `npm install` en `backend/`.
 
 ```bash
 bash pruebas/ejecutarPruebas.sh
@@ -93,7 +190,7 @@ Todas las rutas cuelgan de `/api`. Todas las demás requieren la cabecera `Autho
 | `PUT /agendas/:idAgenda/seleccionar` | La marca como agenda activa |
 | `DELETE /agendas/:idAgenda` | La elimina (no se puede borrar la única); si era la activa, activa otra |
 | `POST /agendas/:idAgenda/recordatorios` | Crea un recordatorio (nombre, color `#RRGGBB`, fecha base y, opcionales, hora, repetición, prioridad, estado y nota) |
-| `PUT /recordatorios/:idRecordatorio` | Cambia todos sus datos, incluido el estado (`Pendiente`, `Hecho` o `Archivado`) |
+| `PUT /recordatorios/:idRecordatorio` | Cambia todos sus datos, incluidos el estado (`Pendiente` o `Hecho`) y si está archivado |
 | `DELETE /recordatorios/:idRecordatorio` | Lo elimina |
 | `POST /agendas/:idAgenda/semestres` | Crea un semestre inactivo (nombre de hasta 20 caracteres; fechas opcionales, las dos o ninguna) |
 | `PUT /semestres/:idSemestre` | Cambia nombre y fechas (fin posterior al inicio) |
@@ -102,6 +199,12 @@ Todas las rutas cuelgan de `/api`. Todas las demás requieren la cabecera `Autho
 | `POST /semestres/:idSemestre/asignaturas` | Crea una asignatura (nombre, color `#RRGGBB`, profesor, aula y notas opcionales) |
 | `PUT /asignaturas/:idAsignatura` | Cambia sus datos |
 | `DELETE /asignaturas/:idAsignatura` | La elimina con sus clases, tareas y exámenes |
+| `POST /asignaturas/:idAsignatura/tareas` | Crea una tarea (nombre, fecha y hora de vencimiento, prioridad, estado, archivado y nota) |
+| `PUT /tareas/:idTarea`, `DELETE /tareas/:idTarea` | Edita o elimina una tarea |
+| `POST /asignaturas/:idAsignatura/examenes` | Crea un examen (como la tarea, más `tipo`: `Escrito`, `Oral` o `Practico`) |
+| `PUT /examenes/:idExamen`, `DELETE /examenes/:idExamen` | Edita o elimina un examen |
+| `POST /asignaturas/:idAsignatura/clases` | Crea una clase (días, hora de inicio y fin, repetición, fecha base, aula, nota y excepciones) |
+| `PUT /clases/:idClase`, `DELETE /clases/:idClase` | Edita o elimina una clase |
 
 Bloqueos por correo (funcionan igual si el correo no existe, para no revelar qué correos están registrados):
 
@@ -160,7 +263,12 @@ utils/          (apoyo)     Funciones puras auxiliares (validaciones, errores).
 | `(conf)/asignaturas.tsx` | `asignaturas/useAsignaturasViewModel.ts` |
 | `(tabs)/index.tsx` | `tabs/useInicioViewModel.ts` |
 | `(tabs)/configuracion.tsx` | `tabs/useConfiguracionViewModel.ts` |
-| `(tabs)/agenda.tsx`, `horario.tsx` | (sin lógica por ahora) |
+| `(tabs)/agenda.tsx` | `agendas/useAgendaTabViewModel.ts` |
+| `(tabs)/horario.tsx` | `clases/useHorarioViewModel.ts` |
+| `(conf)/notificaciones.tsx` | `notificaciones/useNotificacionesViewModel.ts` |
+| `clases/crear.tsx` (`components/horario/formularioClase.tsx`) | `clases/useClaseViewModel.ts` |
+| `tareas/crear.tsx`, `examenes/crear.tsx` (`components/agendas/formularioElemento.tsx`) | `elementos/useElementoViewModel.ts` |
+| `recordatorios/crear.tsx` | `recordatorios/useRecordatoriosViewModel.ts` |
 
 La sesión global vive en `viewModels/auth/authContext.tsx` (`AuthProvider` / `useAuth`) y la sincronización en `viewModels/sync/syncContext.tsx` (`SyncProvider` / `useSync`).
 
@@ -186,7 +294,7 @@ viewModels/sync/        SyncProvider: decide cuándo sincronizar (red, primer pl
 ### Decisiones importantes
 
 - **Identificadores:** el id local (`idAgenda`, `idSemestre`...) es estable para la interfaz; `idServidor` guarda el id de MySQL (`NULL` hasta sincronizar).
-- **Cola genérica:** cada operación indica `entidad` (agenda, semestre...), `accion` (crear, editar, seleccionar, eliminar) e `idLocal`. Cada entidad tiene su manejador en `sincronizacionService.ts`; hoy existen los de agenda, semestre y asignatura. Al enviar, cada manejador lee el estado LOCAL del registro (gana lo último editado) y exige que su padre ya tenga `idServidor`; la cola respeta el orden, así que el padre siempre se crea antes.
+- **Cola genérica:** cada operación indica `entidad` (agenda, semestre...), `accion` (crear, editar, seleccionar, eliminar) e `idLocal`. Cada entidad tiene su manejador en `sincronizacionService.ts`; existen los de agenda, semestre, asignatura, recordatorio, tarea, examen y clase. Al enviar, cada manejador lee el estado LOCAL del registro (gana lo último editado) y exige que su padre ya tenga `idServidor`; la cola respeta el orden, así que el padre siempre se crea antes.
 - **Agenda nueva:** nace con un "Semestre 1" activo local, que se enlaza con el del servidor al sincronizar.
 - **Solo se descarga la agenda activa:** al cambiar de agenda se baja la nueva. La descarga solo se aplica si no hay cambios pendientes de enviar.
 - **Conflictos:** gana el último cambio en llegar al servidor.
@@ -231,10 +339,21 @@ app/(conf)/notificaciones.tsx                                 Pantalla (Ajustes 
 
 ## Estado del proyecto
 
-**Listo:** registro, inicio de sesión con bloqueo por intentos, recuperación de contraseña por correo, y gestión Offline First de agendas, semestres y asignaturas (pantallas en Ajustes: Agendas, Semestres y Asignaturas). Descarga de la jerarquía de la agenda activa.
+**Listo:**
+
+- Cuenta: registro, inicio de sesión con bloqueo por intentos y recuperación de contraseña por correo.
+- Gestión Offline First de agendas, semestres y asignaturas (Ajustes), con descarga de la jerarquía de la agenda activa.
+- Clases y **Horario** semanal, con repetición y excepciones por fecha.
+- Tareas, exámenes y recordatorios (con repetición en estos últimos), con prioridad, nota, estado y archivado.
+- Pestaña **Agenda**: elementos por día, con "Vencido" y filtros (Todos, Pendientes, Hechos, Archivados, Vencidos).
+- Pestaña **Inicio**: progreso del día, clases de hoy y progreso semanal por asignatura.
+- Sincronización de todas las entidades y notificaciones locales (Ajustes > Notificaciones).
+- APK de Android generado con EAS.
+
+Reglas a recordar:
 
 - Semestres: se administran los de la agenda activa. Siempre hay al menos uno y exactamente uno activo; al eliminar el activo pasa a serlo el más reciente.
 - Asignaturas: se administran las del semestre activo.
-- Los estados de tareas, exámenes y recordatorios son `Pendiente`, `Hecho` y `Archivado` (por defecto `Pendiente`).
+- El estado de tareas, exámenes y recordatorios es `Pendiente` o `Hecho` (por defecto `Pendiente`); "archivado" y "vencido" son banderas aparte.
 
-**Pendiente (por etapas):** tareas y vista Agenda (por día, con "Vencido" y filtros Todo / Hecho / Pendientes / Archivado), clases y Horario, exámenes, recordatorios, Inicio completo, compilación para iOS.
+**Pendiente:** compilación para iOS.
