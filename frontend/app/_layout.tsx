@@ -7,6 +7,7 @@
 import { ApplicationProvider, IconRegistry } from "@ui-kitten/components";
 import { EvaIconsPack } from "@ui-kitten/eva-icons";
 import { Stack } from "expo-router";
+import AvisoHost from "@/components/avisoHost";
 import customMapping from "@/constants/customMapping";
 import { LightTheme } from "@/constants/theme";
 import { AuthProvider } from "@/viewModels/auth/authContext";
@@ -44,6 +45,8 @@ export default function RootLayout() {
                 options={{ presentation: "modal", animation: "slide_from_bottom" }}
               />
             </Stack>
+            {/* Avisos de la app (reemplazan a las alertas del sistema). */}
+            <AvisoHost />
           </SyncProvider>
         </AuthProvider>
       </ApplicationProvider>

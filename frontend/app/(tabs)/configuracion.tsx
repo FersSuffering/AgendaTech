@@ -3,7 +3,8 @@
  * Solo contiene la interfaz; el estado y las acciones están en `useConfiguracionViewModel`.
  */
 import { Avatar, Menu, MenuItem, Text } from "@ui-kitten/components";
-import { SafeAreaView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import BotonPrimario from "@/components/botonPrimario";
 import {
   AgendasIcon,
@@ -28,7 +29,7 @@ export default function ConfiguracionView() {
   } = useConfiguracionViewModel();
 
   return (
-    <SafeAreaView style={styles.contenedor}>
+    <SafeAreaView style={styles.contenedor} edges={["top"]}>
       <View style={styles.contenido}>
         <Tarjeta>
           <View style={styles.perfil}>
@@ -58,10 +59,12 @@ export default function ConfiguracionView() {
 
         <Tarjeta>
           <Text category="h5" style={styles.tituloGeneral}>
-            General
+            Términos Escolares
           </Text>
 
           <Menu
+            scrollEnabled={false}
+            bounces={false}
             selectedIndex={indiceSeleccionado}
             onSelect={(indice) => setIndiceSeleccionado(indice)}
           >
@@ -104,6 +107,19 @@ export default function ConfiguracionView() {
               style={styles.opcionMenu}
             />
           </Menu>
+
+          <Text category="h5" style={styles.tituloGeneral}>
+            Personalización
+          </Text>
+          <Menu
+            scrollEnabled={false}
+            bounces={false}
+            selectedIndex={indiceSeleccionado}
+            onSelect={(indice) => setIndiceSeleccionado(indice)}
+          >
+            {/* OPCIÓN NOTIFICACIONES */}
+            {/* AÑADIR MenuItem para Notificaciones */}
+          </Menu>
         </Tarjeta>
       </View>
     </SafeAreaView>
@@ -119,7 +135,7 @@ const styles = StyleSheet.create({
   contenido: {
     flex: 1,
     paddingHorizontal: 24,
-    paddingTop: 25,
+    paddingTop: 12,
     paddingBottom: 20,
     justifyContent: "space-between",
   },
@@ -146,6 +162,7 @@ const styles = StyleSheet.create({
 
   tituloGeneral: {
     paddingBottom: 10,
+    marginTop: 10,
   },
 
   opcionMenu: {

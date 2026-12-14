@@ -1,7 +1,8 @@
-import { Button, Card, Input, Modal, Text } from "@ui-kitten/components";
+import { Button, Card, Input, Text } from "@ui-kitten/components";
+import AvisoHost from "@/components/avisoHost";
 import {
   KeyboardAvoidingView,
-  Platform,
+  Modal,
   ScrollView,
   StyleSheet,
   View,
@@ -22,13 +23,15 @@ interface ModalAgendaProps {
 /**
  * Modal para crear o editar una agenda.
  * Muestra un campo con el nombre y los botones "Cancelar" y "Crear"/"Guardar".
+ * Usa el `Modal` de React Native (pantalla completa), igual que el de verificación
+ * de correo, para que el teclado levante la tarjeta.
  *
  * @param props.visible - Indica si el modal está visible.
  * @param props.editando - Define los textos del título y del botón principal.
  * @param props.nombre - Valor actual del campo de nombre.
  * @param props.guardando - Deshabilita los botones mientras se guarda.
  * @param props.onCambiarNombre - Se ejecuta al escribir en el campo.
- * @param props.onCerrar - Se ejecuta al cancelar o tocar fuera del modal.
+ * @param props.onCerrar - Se ejecuta al cancelar.
  * @param props.onGuardar - Se ejecuta al confirmar.
  */
 export default function ModalAgenda({
@@ -43,14 +46,15 @@ export default function ModalAgenda({
   return (
     <Modal
       visible={visible}
-      backdropStyle={styles.fondo}
-      onBackdropPress={onCerrar}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={() => {
+        if (!guardando) onCerrar();
+      }}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "position"}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 30 : 0}
-        style={styles.teclado}
-      >
+      <KeyboardAvoidingView behavior="padding" style={styles.teclado}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -67,6 +71,7 @@ export default function ModalAgenda({
               value={nombre}
               onChangeText={onCambiarNombre}
               maxLength={100}
+              autoCapitalize="sentences"
               autoFocus
               size="large"
               style={styles.campoNombre}
@@ -94,20 +99,17 @@ export default function ModalAgenda({
             </View>
           </Card>
         </ScrollView>
+        <AvisoHost />
       </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  fondo: {
-    backgroundColor: "rgba(30, 25, 50, 0.42)",
-  },
-
   teclado: {
-    width: "100%",
-    alignItems: "center",
+    flex: 1,
     justifyContent: "center",
+    backgroundColor: "rgba(30, 25, 50, 0.42)",
   },
 
   contenidoScroll: {
@@ -123,6 +125,7 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
     borderRadius: 26,
     padding: 12,
+    paddingTop: 22,
     backgroundColor: "#FFFFFF",
   },
 

@@ -3,9 +3,9 @@
  * Ambos comparten campos: nombre, nota, fecha, hora, prioridad, estado y
  * asignatura; el examen además tiene un tipo (Escrito, Oral o Práctico).
  */
+import { avisar } from "@/viewModels/comun/avisos";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert } from "react-native";
 import type { Prioridad, TipoExamen } from "@/models/jerarquia";
 import {
   crearExamenLocal,
@@ -48,8 +48,6 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
 
   const [asignaturas, setAsignaturas] = useState<AsignaturaElegible[]>([]);
   const [idAsignatura, setIdAsignatura] = useState<number | null>(null);
-  // Asignatura que ya tenía el elemento editado (puede ser de otro semestre).
-  const [asignaturaPropia, setAsignaturaPropia] = useState<AsignaturaElegible | null>(null);
   const [nombre, setNombre] = useState("");
   const [nota, setNota] = useState("");
   const [fechaVencimiento, setFechaVencimiento] = useState(() => fechaATexto(new Date()));
@@ -64,6 +62,10 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
   // Solo lectura aquí: archivar / desarchivar se hace deslizando en la Agenda.
   const [archivado, setArchivado] = useState(false);
   const [guardando, setGuardando] = useState(false);
+  // Al editar: la asignatura que ya tenía, aunque sea de otro semestre (solo para mostrarla).
+  const [idAsignaturaOriginal, setIdAsignaturaOriginal] = useState<number | null>(null);
+  const [asignaturaOriginal, setAsignaturaOriginal] = useState<AsignaturaElegible | null>(null);
+  const [asignaturasCargadas, setAsignaturasCargadas] = useState(false);
 
   // Asignaturas disponibles; al crear se propone la primera. Se recargan al volver
   // a la pantalla (p. ej. tras crear una asignatura desde el selector).
@@ -76,9 +78,10 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
           const lista = await listarAsignaturasElegibles(idUsuario);
           if (!activo) return;
           setAsignaturas(lista);
+          setAsignaturasCargadas(true);
           if (!editando) setIdAsignatura((actual) => actual ?? lista[0]?.idAsignatura ?? null);
         } catch (error: any) {
-          Alert.alert("Error", error?.message || "No fue posible cargar las asignaturas.");
+          avisar("Error", error?.message || "No fue posible cargar las asignaturas.");
         }
       })();
       return () => { activo = false; };
@@ -96,10 +99,7 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
           : await obtenerExamenPorId(idElemento);
         if (!activo || !e) return;
         setIdAsignatura(e.idAsignatura);
-        if (idUsuario !== undefined) {
-          const propia = await obtenerAsignaturaElegible(idUsuario, e.idAsignatura);
-          if (activo) setAsignaturaPropia(propia);
-        }
+        setIdAsignaturaOriginal(e.idAsignatura);
         setNombre(e.nombre);
         setNota(e.nota ?? "");
         setFechaVencimiento(textoAFecha(e.fechaVencimiento) ? e.fechaVencimiento : fechaATexto(new Date()));
@@ -109,28 +109,47 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
         setArchivado(!!e.archivado);
         if ("tipo" in e) setTipoExamen(e.tipo);
       } catch (error: any) {
-        Alert.alert("Error", error?.message || "No fue posible cargar el elemento.");
+        avisar("Error", error?.message || "No fue posible cargar el elemento.");
       }
     })();
     return () => { activo = false; };
-  }, [idElemento, tipoElemento, idUsuario]);
+  }, [idElemento, tipoElemento]);
+
+  // Busca la asignatura original (puede ser de otro semestre y por eso no estar en la lista).
+  useEffect(() => {
+    if (idAsignaturaOriginal === null || idUsuario === undefined) return;
+    let activo = true;
+    obtenerAsignaturaElegible(idUsuario, idAsignaturaOriginal)
+      .then((a) => { if (activo) setAsignaturaOriginal(a); })
+      .catch(() => { /* solo afecta cómo se muestra el selector */ });
+    return () => { activo = false; };
+  }, [idAsignaturaOriginal, idUsuario]);
+
+  /**
+   * Asignatura elegida y si es de otro semestre. La lista solo trae las del semestre
+   * activo; la original de un elemento editado se muestra aparte, con su semestre.
+   */
+  const enLista = asignaturas.find((a) => a.idAsignatura === idAsignatura);
+  const asignaturaSeleccionada =
+    enLista ?? (asignaturaOriginal?.idAsignatura === idAsignatura ? asignaturaOriginal : null);
+  const asignaturaDeOtroSemestre = !enLista && asignaturasCargadas && asignaturaSeleccionada !== null;
 
   const guardar = async () => {
     const nombreLimpio = nombre.trim();
     if (!nombreLimpio) {
-      Alert.alert("Aviso", `El nombre ${tipoElemento === "Tarea" ? "de la tarea" : "del examen"} es obligatorio.`);
+      avisar("Aviso", `El nombre ${tipoElemento === "Tarea" ? "de la tarea" : "del examen"} es obligatorio.`);
       return false;
     }
     if (nombreLimpio.length > 150) {
-      Alert.alert("Aviso", "El nombre no puede superar los 150 caracteres.");
+      avisar("Aviso", "El nombre no puede superar los 150 caracteres.");
       return false;
     }
     if (idAsignatura === null) {
-      Alert.alert("Aviso", `Primero crea una asignatura para poder asignarle ${tipoElemento === "Tarea" ? "una tarea" : "un examen"}.`);
+      avisar("Aviso", `Primero crea una asignatura para poder asignarle ${tipoElemento === "Tarea" ? "una tarea" : "un examen"}.`);
       return false;
     }
     if (!esFechaValida(fechaVencimiento)) {
-      Alert.alert("Aviso", "La fecha no es válida.");
+      avisar("Aviso", "La fecha no es válida.");
       return false;
     }
     if (idUsuario === undefined) return false;
@@ -157,7 +176,7 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
         await crearTareaLocal(idUsuario, datos);
       }
       sincronizar();
-      Alert.alert(
+      avisar(
         "Correcto",
         editando
           ? `${tipoElemento === "Tarea" ? "La tarea" : "El examen"} se actualizó correctamente.`
@@ -165,21 +184,15 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
       );
       return true;
     } catch (error: any) {
-      Alert.alert("Error", error.message || "No fue posible guardar.");
+      avisar("Error", error.message || "No fue posible guardar.");
       return false;
     } finally {
       setGuardando(false);
     }
   };
 
-  // Asignaturas del semestre activo, más la que ya tenía el elemento al editarlo.
-  const opciones =
-    asignaturaPropia && !asignaturas.some((a) => a.idAsignatura === asignaturaPropia.idAsignatura)
-      ? [asignaturaPropia, ...asignaturas]
-      : asignaturas;
-
   return {
-    editando, asignaturas: opciones, idAsignatura, setIdAsignatura, nombre, setNombre, nota, setNota,
+    editando, asignaturas, asignaturaSeleccionada, asignaturaDeOtroSemestre, idAsignatura, setIdAsignatura, nombre, setNombre, nota, setNota,
     fechaVencimiento, setFechaVencimiento, horaVencimiento, setHoraVencimiento,
     prioridad, setPrioridad, tipoExamen, setTipoExamen,
     estadoMarcado, setEstadoMarcado, archivado, guardando, guardar,

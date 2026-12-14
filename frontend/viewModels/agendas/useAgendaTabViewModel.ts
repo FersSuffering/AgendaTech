@@ -6,9 +6,9 @@
  * (p. ej. al volver de crear un elemento) y cada vez que termina un ciclo de
  * sincronización.
  */
+import { avisar } from "@/viewModels/comun/avisos";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { FILTRO_POR_DEFECTO, type FiltroAgenda } from "@/components/agendas/filtroEstados";
 import type { AlcanceEliminar, ElementoAgenda } from "@/models/elementoAgenda";
 import type { Estado } from "@/models/jerarquia";
@@ -16,35 +16,26 @@ import {
   cambiarArchivadoExamenLocal,
   cambiarEstadoExamenLocal,
   eliminarExamenLocal,
-  listarExamenesLocales,
 } from "@/models/repositories/examenesRepository";
-import { esRepetido, fechasDeSerie } from "@/models/recurrencia";
 import {
   cambiarArchivadoRecordatorioLocal,
   cambiarEstadoRecordatorioLocal,
   eliminarRecordatorioLocal,
-  eliminarDiaSemanaRecordatorioLocal,
   eliminarSerieRecordatorioLocal,
   excluirInstanciaRecordatorioLocal,
-  listarRecordatoriosLocales,
-  obtenerLimiteRepeticion,
   separarInstanciaRecordatorioLocal,
 } from "@/models/repositories/recordatoriosRepository";
-import { calcularVencido } from "@/models/vencimiento";
 import { refrescarVencidos } from "@/models/repositories/vencidosRepository";
 import {
   cambiarArchivadoTareaLocal,
   cambiarEstadoTareaLocal,
   eliminarTareaLocal,
-  listarTareasLocales,
 } from "@/models/repositories/tareasRepository";
-import { fechaATexto, sumarMeses } from "@/utils/fechas";
+import { listarElementosAgendaLocales } from "@/models/repositories/elementosAgendaRepository";
+import { fechaATexto } from "@/utils/fechas";
 import { useAuth } from "@/viewModels/auth/authContext";
 import { useSync } from "@/viewModels/sync/syncContext";
-import { nombreDiaPlural, diaDeFecha } from "@/models/clase";
-import {
-  OPCION_DIA, OPCION_TODAS, preguntaEliminar, useDialogoOpciones,
-} from "@/viewModels/comun/useDialogoOpciones";
+import { preguntaEliminar, useDialogoOpciones } from "@/viewModels/comun/useDialogoOpciones";
 
 /** Elementos de un mismo día. */
 export interface GrupoElementos {
@@ -72,57 +63,9 @@ export function useAgendaTabViewModel() {
       // Primero se registra lo que ya venció; si algo cambió, se sincroniza.
       if (await refrescarVencidos(idUsuario) > 0) sincronizarRef.current();
 
-      const [recordatorios, tareas, examenes, limite] = await Promise.all([
-        listarRecordatoriosLocales(idUsuario),
-        listarTareasLocales(idUsuario),
-        listarExamenesLocales(idUsuario),
-        obtenerLimiteRepeticion(idUsuario),
-      ]);
-      // Las repeticiones se muestran hasta el fin del semestre activo.
-      const hasta = limite ?? fechaATexto(sumarMeses(new Date(), 6));
-
-      const todos: ElementoAgenda[] = [
-        ...recordatorios.flatMap((r): ElementoAgenda[] => {
-          const comun = {
-            tipo: "Recordatorio" as const, id: r.idRecordatorio, nombre: r.nombre, nota: r.nota,
-            hora: r.horaVencimiento, prioridad: r.prioridad, color: r.color, repeticion: r.repeticion,
-            repetido: esRepetido(r),
-          };
-          // Una repetición se muestra en cada fecha que le toca. La fecha base es el
-          // propio registro; las demás nacen Pendientes y sin archivar.
-          return fechasDeSerie(r, hasta).map((fecha): ElementoAgenda =>
-            fecha === r.fechaBase
-              ? { ...comun, fecha, estado: r.estado, archivado: !!r.archivado, vencido: !!r.vencido }
-              : {
-                  ...comun, fecha, estado: "Pendiente", archivado: false, virtual: true,
-                  vencido: calcularVencido("Pendiente", fecha, r.horaVencimiento) === 1,
-                },
-          );
-        }),
-        ...tareas.map((t): ElementoAgenda => ({
-          tipo: "Tarea", id: t.idTarea, nombre: t.nombre, nota: t.nota,
-          fecha: t.fechaVencimiento, hora: t.horaVencimiento, prioridad: t.prioridad,
-          estado: t.estado, archivado: !!t.archivado, vencido: !!t.vencido, color: t.color, asignatura: t.asignatura,
-        })),
-        ...examenes.map((e): ElementoAgenda => ({
-          tipo: "Examen", id: e.idExamen, nombre: e.nombre, nota: e.nota,
-          fecha: e.fechaVencimiento, hora: e.horaVencimiento, prioridad: e.prioridad,
-          estado: e.estado, archivado: !!e.archivado, vencido: !!e.vencido, color: e.color, asignatura: e.asignatura,
-        })),
-      ];
-
-      // Por fecha y hora; a igualdad, recordatorios, tareas y exámenes en ese orden.
-      const orden = { Recordatorio: 0, Tarea: 1, Examen: 2 } as const;
-      todos.sort((a, b) =>
-        a.fecha.localeCompare(b.fecha) ||
-        a.hora.localeCompare(b.hora) ||
-        orden[a.tipo] - orden[b.tipo] ||
-        a.id - b.id,
-      );
-
-      setElementos(todos);
+      setElementos(await listarElementosAgendaLocales(idUsuario));
     } catch (error: any) {
-      Alert.alert("Error", error?.message || "No fue posible cargar la agenda.");
+      avisar("Error", error?.message || "No fue posible cargar la agenda.");
     } finally {
       setCargando(false);
     }
@@ -173,7 +116,7 @@ export function useAgendaTabViewModel() {
       await cargar();
       sincronizar();
     } catch (error: any) {
-      Alert.alert("Error", error?.message || mensajeError);
+      avisar("Error", error?.message || mensajeError);
     }
   };
 
@@ -202,14 +145,9 @@ export function useAgendaTabViewModel() {
    * elemento repetido eliminar una sola instancia o todas.
    */
   const eliminar = async (e: ElementoAgenda) => {
-    // Una repetición diaria permite eliminar solo un día de la semana (p. ej. todos los martes).
-    const dia =
-      e.tipo === "Recordatorio" && e.repeticion === "Diaria"
-        ? nombreDiaPlural(diaDeFecha(e.fecha) ?? "")
-        : undefined;
-    const clave = await preguntar(preguntaEliminar(e.tipo.toLowerCase(), e.nombre, !!e.repetido, dia));
+    const clave = await preguntar(preguntaEliminar(e.tipo.toLowerCase(), e.nombre, !!e.repetido));
     if (clave === null) return;
-    await eliminarConAlcance(e, clave === OPCION_TODAS ? "todas" : clave === OPCION_DIA ? "dia" : "una");
+    await eliminarConAlcance(e, clave === "todas" ? "todas" : "una");
   };
 
   const eliminarConAlcance = (e: ElementoAgenda, alcance: AlcanceEliminar) =>
@@ -217,7 +155,6 @@ export function useAgendaTabViewModel() {
       const u = idUsuario!;
       if (e.tipo === "Recordatorio") {
         if (alcance === "todas") await eliminarSerieRecordatorioLocal(u, e.id);
-        else if (alcance === "dia") await eliminarDiaSemanaRecordatorioLocal(u, e.id, e.fecha);
         // Instancia de la serie (virtual o la de la fecha base): su fecha deja de mostrarse.
         else if (e.virtual || e.repeticion !== "Nula") await excluirInstanciaRecordatorioLocal(u, e.id, e.fecha);
         else await eliminarRecordatorioLocal(u, e.id);

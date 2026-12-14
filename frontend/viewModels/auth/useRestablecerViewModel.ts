@@ -4,9 +4,9 @@
  * Recibe el correo y el código verificados desde la pantalla de recuperar
  * (parámetros de ruta) y envía la nueva contraseña al servidor.
  */
+import { avisar } from "@/viewModels/comun/avisos";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert } from "react-native";
 import { restablecerPassword } from "@/models/services/authService";
 import { obtenerMensajeError } from "@/utils/errores";
 import { obtenerLongitudEnBytes } from "@/utils/validaciones";
@@ -42,7 +42,7 @@ export function useRestablecerViewModel() {
    */
   const manejarRestablecimiento = async () => {
     if (!correo || !codigo) {
-      Alert.alert(
+      avisar(
         "Solicitud inválida",
         "No se encontraron los datos de recuperación. Vuelve a solicitar un código.",
       );
@@ -50,7 +50,7 @@ export function useRestablecerViewModel() {
     }
 
     if (!password.trim() || !confirmarPassword.trim()) {
-      Alert.alert(
+      avisar(
         "Campos incompletos",
         "Ingresa y confirma tu nueva contraseña.",
       );
@@ -58,7 +58,7 @@ export function useRestablecerViewModel() {
     }
 
     if (password.length < 8) {
-      Alert.alert(
+      avisar(
         "Contraseña inválida",
         "La contraseña debe tener al menos 8 caracteres.",
       );
@@ -66,7 +66,7 @@ export function useRestablecerViewModel() {
     }
 
     if (obtenerLongitudEnBytes(password) > 72) {
-      Alert.alert(
+      avisar(
         "Contraseña demasiado larga",
         "La contraseña no debe superar los 72 bytes.",
       );
@@ -74,7 +74,7 @@ export function useRestablecerViewModel() {
     }
 
     if (password !== confirmarPassword) {
-      Alert.alert(
+      avisar(
         "Contraseñas diferentes",
         "Las contraseñas ingresadas no coinciden.",
       );
@@ -86,7 +86,7 @@ export function useRestablecerViewModel() {
 
       const respuesta = await restablecerPassword(correo, codigo, password);
 
-      Alert.alert(
+      avisar(
         "¡Contraseña actualizada!",
         respuesta.mensaje || "Tu contraseña se ha restablecido correctamente.",
         [
@@ -102,7 +102,7 @@ export function useRestablecerViewModel() {
         "No fue posible restablecer la contraseña.",
       );
 
-      Alert.alert("Error al restablecer", mensaje);
+      avisar("Error al restablecer", mensaje);
     } finally {
       setCargando(false);
     }

@@ -1,9 +1,9 @@
-import { CheckBox, Icon, Text } from "@ui-kitten/components";
+import { CheckBox, Text } from "@ui-kitten/components";
 import { useRef } from "react";
 import { Animated, PanResponder, Pressable, StyleSheet, View } from "react-native";
 import {
-  BellIcon, ClockIcon, ExamIcon, FlagIcon, RepeatIcon, TaskIcon,
-} from "@/components/iconosFormulario";
+  ArchiveIcon, BellIcon, ClockIcon, DeleteIcon, ExamIcon, FlagIcon, RepeatIcon, TaskIcon, UnarchiveIcon,
+} from "@/components/icons";
 import { Color } from "@/constants/theme";
 import type { ElementoAgenda, TipoElemento } from "@/models/elementoAgenda";
 import type { Estado, Prioridad } from "@/models/jerarquia";
@@ -104,6 +104,13 @@ export default function TarjetaElemento({
   const archivado = elemento.archivado;
   const IconoTipo = ICONO_TIPO[elemento.tipo];
 
+  // Tercer renglón: tarea y examen muestran asignatura y prioridad; el recordatorio,
+  // repetición y prioridad. La prioridad y la repetición solo si no son Nula.
+  const esRecordatorio = elemento.tipo === "Recordatorio";
+  const hayRepeticion = esRecordatorio && !!elemento.repeticion && elemento.repeticion !== "Nula";
+  const hayPrioridad = elemento.prioridad !== "Nula";
+  const hayDatosExtra = (!esRecordatorio && !!elemento.asignatura) || hayRepeticion || hayPrioridad;
+
   // Cada botón es invisible en reposo y aparece al deslizar hacia su lado.
   const opacidadArchivar = desplazamiento.interpolate({
     inputRange: [0, 8], outputRange: [0, 1], extrapolate: "clamp",
@@ -119,17 +126,15 @@ export default function TarjetaElemento({
         pointerEvents="none"
         style={[styles.accion, styles.accionArchivar, { opacity: opacidadArchivar }]}
       >
-        <Icon
-          name={archivado ? "undo-outline" : "archive-outline"}
-          fill={Color.white}
-          style={styles.iconoAccion}
-        />
+        {archivado
+          ? <UnarchiveIcon fill={Color.white} style={styles.iconoAccion} />
+          : <ArchiveIcon fill={Color.white} style={styles.iconoAccion} />}
       </Animated.View>
       <Animated.View
         pointerEvents="none"
         style={[styles.accion, styles.accionEliminar, { opacity: opacidadEliminar }]}
       >
-        <Icon name="trash-2-outline" fill={Color.white} style={styles.iconoAccion} />
+        <DeleteIcon fill={Color.white} style={styles.iconoAccion} />
       </Animated.View>
 
       <Animated.View
@@ -148,39 +153,45 @@ export default function TarjetaElemento({
             }
           />
 
+          {/* Renglón 1: nombre. Renglón 2: hora. Renglón 3: datos extra (si hay). */}
           <View style={styles.informacion}>
-            <Text style={[styles.nombre, hecho && styles.tachado]} numberOfLines={2}>
+            <Text style={[styles.nombre, hecho && styles.tachado]} numberOfLines={1}>
               {elemento.nombre}
             </Text>
-            {!!elemento.nota && (
-              <Text style={styles.nota} numberOfLines={2}>{elemento.nota}</Text>
-            )}
-            <View style={styles.meta}>
-              {/* Reloj del color de la hora; rojo si el elemento está vencido. */}
-              <View style={styles.dato}>
-                <ClockIcon
-                  fill={elemento.vencido ? Color.danger : Color.secondaryText}
-                  style={styles.iconoMeta}
-                />
-                <Text style={[styles.hora, elemento.vencido && styles.horaVencida]}>
-                  {formatoHora(elemento.hora)}
-                </Text>
-              </View>
-              {!!elemento.repeticion && elemento.repeticion !== "Nula" && (
-                <View style={styles.dato}>
-                  <RepeatIcon fill={Color.secondaryText} style={styles.iconoMeta} />
-                  <Text style={styles.textoMeta}>{elemento.repeticion}</Text>
-                </View>
-              )}
-              {elemento.prioridad !== "Nula" && (
-                <View style={styles.dato}>
-                  <FlagIcon fill={COLOR_PRIORIDAD[elemento.prioridad]} style={styles.iconoMeta} />
-                  <Text style={styles.textoMeta}>{elemento.prioridad}</Text>
-                </View>
-              )}
+
+            {/* Reloj del color de la hora; rojo si el elemento está vencido. */}
+            <View style={styles.dato}>
+              <ClockIcon
+                fill={elemento.vencido ? Color.danger : Color.secondaryText}
+                style={styles.iconoMeta}
+              />
+              <Text style={[styles.hora, elemento.vencido && styles.horaVencida]}>
+                {formatoHora(elemento.hora)}
+              </Text>
             </View>
-            {!!elemento.asignatura && (
-              <Text style={styles.textoMeta} numberOfLines={1}>{elemento.asignatura}</Text>
+
+            {hayDatosExtra && (
+              <View style={styles.meta}>
+                {/* Tarea o examen: asignatura. */}
+                {!!elemento.asignatura && (
+                  <Text style={[styles.textoMeta, styles.asignatura]} numberOfLines={1}>
+                    {elemento.asignatura}
+                  </Text>
+                )}
+                {/* Recordatorio: repetición (si no es Nula). */}
+                {hayRepeticion && (
+                  <View style={styles.dato}>
+                    <RepeatIcon fill={Color.secondaryText} style={styles.iconoMeta} />
+                    <Text style={styles.textoMeta}>{elemento.repeticion}</Text>
+                  </View>
+                )}
+                {hayPrioridad && (
+                  <View style={styles.dato}>
+                    <FlagIcon fill={COLOR_PRIORIDAD[elemento.prioridad]} style={styles.iconoMeta} />
+                    <Text style={styles.textoMeta}>{elemento.prioridad}</Text>
+                  </View>
+                )}
+              </View>
             )}
           </View>
 
@@ -211,11 +222,11 @@ const styles = StyleSheet.create({
   },
   tarjetaArchivada: { opacity: 0.6 },
   franja: { width: 6, alignSelf: "stretch", borderRadius: 3 },
-  informacion: { flex: 1, gap: 4 },
+  informacion: { flex: 1, gap: 4, minWidth: 0 },
   nombre: { color: Color.text, fontSize: 16, fontWeight: "bold" },
   tachado: { textDecorationLine: "line-through", color: Color.secondaryText },
-  nota: { color: Color.secondaryText, fontSize: 13 },
-  meta: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12, marginTop: 2 },
+  meta: { flexDirection: "row", alignItems: "center", gap: 12 },
+  asignatura: { flexShrink: 1 },
   hora: { color: Color.secondaryText, fontSize: 13, fontWeight: "700" },
   /** Vencido: la hora va en rojo y tachada. */
   horaVencida: { color: Color.danger, textDecorationLine: "line-through" },

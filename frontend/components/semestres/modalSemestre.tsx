@@ -54,13 +54,13 @@ export default function ModalSemestre({
       />
 
       <CampoFecha
-        label="Fecha de inicio"
+        label="Fecha de Inicio"
         valor={fechaInicio}
         onCambiar={onCambiarFechaInicio}
       />
 
       <CampoFecha
-        label="Fecha de fin"
+        label="Fecha de Fin"
         valor={fechaFin}
         onCambiar={onCambiarFechaFin}
       />

@@ -1,19 +1,20 @@
 import { useState } from "react";
-import { Button, CheckBox, Icon, Input, Text } from "@ui-kitten/components";
+import AvisoHost from "@/components/avisoHost";
+import { Button, CheckBox, Input, Text } from "@ui-kitten/components";
 import DateTimePicker, { type DateTimePickerChangeEvent } from "@react-native-community/datetimepicker";
 import {
-  Modal, Platform, Pressable, ScrollView, StyleSheet, View,
+  KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { BackIcon, PlusIcon } from "@/components/icons";
 import {
-  ChevronDownIcon, ClockIcon, ExamIcon, FlagIcon,
-} from "@/components/iconosFormulario";
+  BackIcon, CheckIcon, ChevronDownIcon, ClockIcon, ExamIcon, FlagIcon, PlusIcon, SaveIcon,
+} from "@/components/icons";
 import Campo from "@/components/campo";
 import CampoFecha from "@/components/campoFecha";
 import { Color } from "@/constants/theme";
 import type { Prioridad, TipoExamen } from "@/models/jerarquia";
+import { useScrollAlEnfocar } from "@/viewModels/comun/useScrollAlEnfocar";
 import { useElementoViewModel } from "@/viewModels/elementos/useElementoViewModel";
 
 const TIPOS_EXAMEN: { valor: TipoExamen; etiqueta: string }[] = [
@@ -30,8 +31,6 @@ const COLOR_PRIORIDAD: Record<Prioridad, string> = {
   Alta: "#EB5757",
 };
 
-const Icono = (nombre: string) => (props: any) => <Icon {...props} name={nombre} />;
-
 interface Props {
   /** "Tarea" o "Examen": crear o editar. */
   tipo: "Tarea" | "Examen";
@@ -47,31 +46,26 @@ export default function FormularioElemento({ tipo }: Props) {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const idEdicion = id !== undefined && Number.isInteger(Number(id)) ? Number(id) : undefined;
   const {
-    asignaturas, idAsignatura, setIdAsignatura, nombre, setNombre, nota, setNota,
+    asignaturas, asignaturaSeleccionada, asignaturaDeOtroSemestre, idAsignatura, setIdAsignatura, nombre, setNombre, nota, setNota,
     fechaVencimiento, setFechaVencimiento, horaVencimiento, setHoraVencimiento,
     prioridad, setPrioridad, tipoExamen, setTipoExamen, estadoMarcado,
     setEstadoMarcado, archivado, guardando, guardar, editando,
   } = useElementoViewModel(tipo, idEdicion);
 
-  const asignatura = asignaturas.find((a) => a.idAsignatura === idAsignatura);
+  const asignatura = asignaturaSeleccionada;
+  // Una asignatura de otro semestre (elemento ya creado así) se muestra con el nombre del semestre.
+  const textoAsignatura = asignatura
+    ? `${asignatura.nombre}${asignaturaDeOtroSemestre ? ` · ${asignatura.semestre}` : ""}`
+    : "Sin Asignatura";
   const etiquetaTipo = TIPOS_EXAMEN.find((t) => t.valor === tipoExamen)?.etiqueta ?? tipoExamen;
-  const nombreTipo = tipo.toLowerCase();
+  const nombreTipo = tipo;
 
   const [menu, setMenu] = useState<"asignatura" | "prioridad" | "tipo" | null>(null);
   const [mostrarHora, setMostrarHora] = useState(false);
 
-  const cerrar = () => setMenu(null);
+  const { scrollRef, propsScroll, campo, enfoque } = useScrollAlEnfocar();
 
-  /**
-   * Este formulario es un modal nativo: una pantalla abierta encima de él no puede
-   * mostrar sus propios modales (el botón "Crear Asignatura" no respondía). Por eso
-   * se cierra primero el formulario y luego se abre Asignaturas.
-   */
-  const irACrearAsignatura = () => {
-    cerrar();
-    router.back();
-    setTimeout(() => router.push("/asignaturas"), 400);
-  };
+  const cerrar = () => setMenu(null);
   const seleccionarHora = (_evento: DateTimePickerChangeEvent, hora: Date) => {
     setHoraVencimiento(hora);
   };
@@ -94,7 +88,8 @@ export default function FormularioElemento({ tipo }: Props) {
         <View style={styles.botonRegresar} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView style={styles.avoidante} behavior="padding">
+      <ScrollView ref={scrollRef} {...propsScroll} contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
         <Text style={styles.etiqueta}>Nombre</Text>
         <View style={styles.filaNombre}>
           <CheckBox
@@ -112,24 +107,29 @@ export default function FormularioElemento({ tipo }: Props) {
             placeholder={`Nombre de${tipo === "Tarea" ? " la tarea" : "l examen"}`}
             placeholderTextColor={Color.secondaryText}
             maxLength={150}
+            autoCapitalize="sentences"
+            {...enfoque("nombre")}
             style={[styles.input, styles.inputNombre]}
             textStyle={styles.textoInput}
           />
         </View>
 
-        <Campo
-          label="Nota"
-          value={nota}
-          onChangeText={setNota}
-          placeholder="Agrega una descripción o nota (opcional)"
-          multiline
-          textStyle={styles.textoMultilinea}
-          style={[styles.input, styles.campoNota]}
-        />
+        <View {...campo("nota")}>
+          <Campo
+            label="Nota"
+            value={nota}
+            onChangeText={setNota}
+            placeholder="Agrega una descripción o nota (opcional)"
+            multiline
+            textStyle={styles.textoMultilinea}
+            style={[styles.input, styles.campoNota]}
+            {...enfoque("nota")}
+          />
+        </View>
 
         <CampoFecha label="Fecha" valor={fechaVencimiento} onCambiar={setFechaVencimiento} />
 
-        <Text style={styles.etiqueta}>Hora de vencimiento</Text>
+        <Text style={styles.etiqueta}>Hora de Vencimiento</Text>
         <Pressable style={styles.selectorPersonalizado} onPress={() => setMostrarHora(true)}>
           <ClockIcon fill={Color.primary} style={styles.iconoSelector} />
           <Text style={styles.valorSelector}>{formatoHora}</Text>
@@ -156,13 +156,13 @@ export default function FormularioElemento({ tipo }: Props) {
         <Text style={styles.etiqueta}>Asignatura</Text>
         <Pressable style={styles.selectorPersonalizado} onPress={() => setMenu("asignatura")}>
           <View style={[styles.puntoColor, { backgroundColor: asignatura?.color ?? Color.border }]} />
-          <Text style={styles.valorSelector}>{asignatura?.nombre ?? "Sin asignatura"}</Text>
+          <Text style={styles.valorSelector}>{textoAsignatura}</Text>
           <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />
         </Pressable>
 
         {tipo === "Examen" && (
           <>
-            <Text style={styles.etiqueta}>Tipo de examen</Text>
+            <Text style={styles.etiqueta}>Tipo de Examen</Text>
             <Pressable style={styles.selectorPersonalizado} onPress={() => setMenu("tipo")}>
               <ExamIcon fill={Color.primary} style={styles.iconoSelector} />
               <Text style={styles.valorSelector}>{etiquetaTipo}</Text>
@@ -184,18 +184,19 @@ export default function FormularioElemento({ tipo }: Props) {
           size="giant"
           onPress={guardarYSalir}
           disabled={guardando}
-          accessoryLeft={Icono(editando ? "save-outline" : "plus-outline")}
+          accessoryLeft={editando ? SaveIcon : PlusIcon}
           style={styles.botonGuardar}
         >
-          {guardando ? "Guardando..." : editando ? "Guardar cambios" : `Crear ${nombreTipo}`}
+          {guardando ? "Guardando..." : editando ? "Guardar Cambios" : `Crear ${nombreTipo}`}
         </Button>
       </View>
+      </KeyboardAvoidingView>
 
       <Modal visible={menu !== null} transparent animationType="fade" onRequestClose={cerrar}>
         <Pressable style={styles.fondoModal} onPress={cerrar}>
           <Pressable style={styles.contenidoModal} onPress={(e) => e.stopPropagation()}>
             <Text category="h6" style={styles.tituloModal}>
-              {menu === "asignatura" ? "Asignatura" : menu === "tipo" ? "Tipo de examen" : "Prioridad"}
+              {menu === "asignatura" ? "Asignatura" : menu === "tipo" ? "Tipo de Examen" : "Prioridad"}
             </Text>
             {menu === "asignatura" && asignaturas.length === 0 && (
               <Text style={styles.sinAsignaturas}>
@@ -206,10 +207,10 @@ export default function FormularioElemento({ tipo }: Props) {
               <Pressable
                 style={styles.opcion}
                 accessibilityRole="button"
-                onPress={irACrearAsignatura}
+                onPress={() => { cerrar(); router.push({ pathname: "/asignaturas", params: { crear: "1" } }); }}
               >
                 <PlusIcon fill={Color.primary} style={styles.iconoOpcion} />
-                <Text style={[styles.textoOpcion, styles.textoOpcionIcono, styles.textoCrear]}>Crear asignatura</Text>
+                <Text style={[styles.textoOpcion, styles.textoOpcionIcono, styles.textoCrear]}>Crear Asignatura</Text>
               </Pressable>
             )}
             {menu === "asignatura" && asignaturas.map((opcion) => (
@@ -220,34 +221,36 @@ export default function FormularioElemento({ tipo }: Props) {
               >
                 <View style={[styles.puntoColor, { backgroundColor: opcion.color }]} />
                 <Text style={[styles.textoOpcion, styles.textoOpcionIcono]}>
-                  {opcion.nombre} · {opcion.semestre}
+                  {opcion.nombre}
                 </Text>
-                {idAsignatura === opcion.idAsignatura && <Icon name="checkmark" fill={Color.primary} style={styles.checkIcono} />}
+                {idAsignatura === opcion.idAsignatura && <CheckIcon fill={Color.primary} style={styles.checkIcono} />}
               </Pressable>
             ))}
             {menu === "tipo" && TIPOS_EXAMEN.map((opcion) => (
               <Pressable key={opcion.valor} style={styles.opcion} onPress={() => { setTipoExamen(opcion.valor); cerrar(); }}>
                 <Text style={styles.textoOpcion}>{opcion.etiqueta}</Text>
-                {tipoExamen === opcion.valor && <Icon name="checkmark" fill={Color.primary} style={styles.checkIcono} />}
+                {tipoExamen === opcion.valor && <CheckIcon fill={Color.primary} style={styles.checkIcono} />}
               </Pressable>
             ))}
             {menu === "prioridad" && PRIORIDADES.map((opcion) => (
               <Pressable key={opcion} style={styles.opcion} onPress={() => { setPrioridad(opcion); cerrar(); }}>
                 <FlagIcon fill={COLOR_PRIORIDAD[opcion]} style={styles.iconoOpcion} />
                 <Text style={[styles.textoOpcion, styles.textoOpcionIcono]}>{opcion}</Text>
-                {prioridad === opcion && <Icon name="checkmark" fill={Color.primary} style={styles.checkIcono} />}
+                {prioridad === opcion && <CheckIcon fill={Color.primary} style={styles.checkIcono} />}
               </Pressable>
             ))}
             <Button appearance="ghost" onPress={cerrar} style={styles.cerrarModal}>Cancelar</Button>
           </Pressable>
         </Pressable>
       </Modal>
+      <AvisoHost />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   contenedor: { flex: 1, backgroundColor: Color.white },
+  avoidante: { flex: 1 },
   encabezado: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 22, paddingTop: 12, paddingBottom: 20 },
   botonRegresar: { width: 40, height: 40, justifyContent: "center" },
   titulo: { flex: 1, textAlign: "center", color: Color.text, fontWeight: "bold" },

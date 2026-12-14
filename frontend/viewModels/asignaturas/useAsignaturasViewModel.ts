@@ -8,9 +8,9 @@
  * `asignaturasRepository`; después de cada cambio se solicita una
  * sincronización en segundo plano y, cuando termina, la lista se recarga sola.
  */
+import { avisar } from "@/viewModels/comun/avisos";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import type { FormularioAsignatura } from "@/components/asignaturas/modalAsignatura";
 import {
   colorAsignaturaPorDefecto,
@@ -92,7 +92,7 @@ export function useAsignaturasViewModel() {
     } catch (error: any) {
       console.error("Error obteniendo asignaturas:", error);
 
-      Alert.alert(
+      avisar(
         "Error",
         error.message || "No fue posible obtener las asignaturas.",
       );
@@ -180,7 +180,7 @@ export function useAsignaturasViewModel() {
     const mensajeError = validarDatosAsignatura(formulario);
 
     if (mensajeError) {
-      Alert.alert("Aviso", mensajeError);
+      avisar("Aviso", mensajeError);
       return;
     }
 
@@ -207,7 +207,7 @@ export function useAsignaturasViewModel() {
 
       sincronizar();
 
-      Alert.alert(
+      avisar(
         "Correcto",
         estabaEditando
           ? "Asignatura actualizada correctamente."
@@ -216,7 +216,7 @@ export function useAsignaturasViewModel() {
     } catch (error: any) {
       console.error("Error guardando asignatura:", error);
 
-      Alert.alert(
+      avisar(
         "Error",
         error.message || "No fue posible guardar la asignatura.",
       );
@@ -231,14 +231,10 @@ export function useAsignaturasViewModel() {
    * @param asignatura - Asignatura que se quiere eliminar.
    */
   const manejarEliminacion = (asignatura: AsignaturaLocal) => {
-    Alert.alert(
-      "Eliminar asignatura",
+    avisar(
+      "Eliminar Asignatura",
       `¿Estás seguro de eliminar "${asignatura.nombre}"? Se borrarán sus clases, tareas y exámenes. Esta acción no se puede deshacer.`,
       [
-        {
-          text: "Cancelar",
-          style: "cancel",
-        },
         {
           text: "Eliminar",
           style: "destructive",
@@ -250,18 +246,23 @@ export function useAsignaturasViewModel() {
               await cargarAsignaturas();
               sincronizar();
 
-              Alert.alert("Correcto", "Asignatura eliminada correctamente.");
+              avisar("Correcto", "Asignatura eliminada correctamente.");
             } catch (error: any) {
               console.error("Error eliminando asignatura:", error);
 
-              Alert.alert(
+              avisar(
                 "Error",
                 error.message || "No fue posible eliminar la asignatura.",
               );
             }
           },
         },
+        {
+        text: "Cancelar",
+        style: "cancel",
+      },
       ],
+      
     );
   };
 

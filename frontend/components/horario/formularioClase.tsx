@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { Button, Icon, Text } from "@ui-kitten/components";
+import AvisoHost from "@/components/avisoHost";
+import { Button, Text } from "@ui-kitten/components";
 import DateTimePicker, { type DateTimePickerChangeEvent } from "@react-native-community/datetimepicker";
 import {
-  Modal, Platform, Pressable, ScrollView, StyleSheet, View,
+  KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { BackIcon, DeleteIcon, PlusIcon } from "@/components/icons";
-import { ChevronDownIcon, ClockIcon, RepeatIcon } from "@/components/iconosFormulario";
+import {
+  BackIcon, CheckIcon, ChevronDownIcon, ClockIcon, DeleteIcon, PlusIcon, RepeatIcon, SaveIcon,
+} from "@/components/icons";
 import Campo from "@/components/campo";
 import CampoFecha from "@/components/campoFecha";
 import { Color } from "@/constants/theme";
@@ -15,10 +17,9 @@ import { DIAS_SEMANA } from "@/models/clase";
 import type { Repeticion } from "@/models/jerarquia";
 import { formatearHora } from "@/utils/fechas";
 import { useClaseViewModel } from "@/viewModels/clases/useClaseViewModel";
+import { useScrollAlEnfocar } from "@/viewModels/comun/useScrollAlEnfocar";
 
 const REPETICIONES: Repeticion[] = ["Nula", "Diaria", "Semanal", "Mensual", "Semestral", "Anual"];
-
-const Icono = (nombre: string) => (props: any) => <Icon {...props} name={nombre} />;
 
 const aSQL = (fecha: Date) =>
   `${String(fecha.getHours()).padStart(2, "0")}:${String(fecha.getMinutes()).padStart(2, "0")}:00`;
@@ -32,31 +33,55 @@ export default function FormularioClase() {
   const { id, fecha } = useLocalSearchParams<{ id?: string; fecha?: string }>();
   const idEdicion = id !== undefined && Number.isInteger(Number(id)) ? Number(id) : undefined;
   const {
-    editando, eliminar, dialogo, asignaturas, idAsignatura, setIdAsignatura, dias, alternarDia,
+    editando, eliminar, dialogo, asignaturas, asignaturaSeleccionada, asignaturaDeOtroSemestre, idAsignatura, setIdAsignatura, dias, alternarDia,
     horaInicio, setHoraInicio, horaFin, setHoraFin, repeticion, setRepeticion,
     fechaBase, setFechaBase, aula, setAula, nota, setNota, guardando, guardar,
   } = useClaseViewModel(idEdicion, fecha);
 
-  const asignatura = asignaturas.find((a) => a.idAsignatura === idAsignatura);
+  const asignatura = asignaturaSeleccionada;
+  // Una asignatura de otro semestre (clase ya creada así) se muestra con el nombre del semestre.
+  const textoAsignatura = asignatura
+    ? `${asignatura.nombre}${asignaturaDeOtroSemestre ? ` · ${asignatura.semestre}` : ""}`
+    : "Sin asignatura";
 
   const [menu, setMenu] = useState<"asignatura" | "repeticion" | null>(null);
   const [selectorHora, setSelectorHora] = useState<"inicio" | "fin" | null>(null);
 
-  const cerrar = () => setMenu(null);
+  const { scrollRef, propsScroll, campo, enfoque } = useScrollAlEnfocar();
 
-  /**
-   * Este formulario es un modal nativo: una pantalla abierta encima de él no puede
-   * mostrar sus propios modales (el botón "Crear Asignatura" no respondía). Por eso
-   * se cierra primero el formulario y luego se abre Asignaturas.
-   */
-  const irACrearAsignatura = () => {
-    cerrar();
-    router.back();
-    setTimeout(() => router.push("/asignaturas"), 400);
-  };
+  const cerrar = () => setMenu(null);
   const seleccionarHora = (_evento: DateTimePickerChangeEvent, hora: Date) => {
     if (selectorHora === "inicio") setHoraInicio(hora);
     else setHoraFin(hora);
+  };
+
+  /**
+   * Selector de hora: se dibuja justo debajo del campo que se está editando
+   * (Inicio o Fin). En Android es un diálogo nativo, así que no ocupa espacio.
+   */
+  const selectorDeHora = (cual: "inicio" | "fin") => {
+    if (selectorHora !== cual) return null;
+
+    const selector = (
+      <DateTimePicker
+        value={cual === "inicio" ? horaInicio : horaFin}
+        mode="time"
+        display={Platform.OS === "ios" ? "spinner" : "default"}
+        onValueChange={seleccionarHora}
+        onDismiss={() => setSelectorHora(null)}
+        is24Hour={false}
+        themeVariant="light"
+        textColor="#000000"
+      />
+    );
+    if (Platform.OS !== "ios") return selector;
+
+    return (
+      <View style={styles.selectorHora}>
+        {selector}
+        <Button size="small" appearance="ghost" onPress={() => setSelectorHora(null)}>Aceptar</Button>
+      </View>
+    );
   };
 
   const guardarYSalir = async () => {
@@ -73,7 +98,7 @@ export default function FormularioClase() {
         <Pressable onPress={() => router.back()} style={styles.botonRegresar} accessibilityRole="button">
           <BackIcon style={{ width: 25, height: 25 }} fill={Color.text} />
         </Pressable>
-        <Text category="h4" style={styles.titulo}>{editando ? "Editar clase" : "Crear clase"}</Text>
+        <Text category="h4" style={styles.titulo}>{editando ? "Editar Clase" : "Crear Clase"}</Text>
         {editando ? (
           <Pressable
             onPress={eliminarYSalir}
@@ -89,11 +114,12 @@ export default function FormularioClase() {
         )}
       </View>
 
-      <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView style={styles.avoidante} behavior="padding">
+      <ScrollView ref={scrollRef} {...propsScroll} contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
         <Text style={styles.etiqueta}>Asignatura</Text>
         <Pressable style={styles.selectorPersonalizado} onPress={() => setMenu("asignatura")}>
           <View style={[styles.puntoColor, { backgroundColor: asignatura?.color ?? Color.border }]} />
-          <Text style={styles.valorSelector}>{asignatura?.nombre ?? "Sin asignatura"}</Text>
+          <Text style={styles.valorSelector}>{textoAsignatura}</Text>
           <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />
         </Pressable>
 
@@ -116,38 +142,23 @@ export default function FormularioClase() {
           })}
         </View>
 
-        <Text style={styles.etiqueta}>Hora de inicio</Text>
+        <Text style={styles.etiqueta}>Hora de Inicio</Text>
         <Pressable style={styles.selectorPersonalizado} onPress={() => setSelectorHora("inicio")}>
           <ClockIcon fill={Color.primary} style={styles.iconoSelector} />
           <Text style={styles.valorSelector}>{formatearHora(aSQL(horaInicio))}</Text>
           <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />
         </Pressable>
+        {selectorDeHora("inicio")}
 
-        <Text style={styles.etiqueta}>Hora de fin</Text>
+        <Text style={styles.etiqueta}>Hora de Fin</Text>
         <Pressable style={styles.selectorPersonalizado} onPress={() => setSelectorHora("fin")}>
           <ClockIcon fill={Color.primary} style={styles.iconoSelector} />
           <Text style={styles.valorSelector}>{formatearHora(aSQL(horaFin))}</Text>
           <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />
         </Pressable>
-        {selectorHora !== null && (
-          <View style={styles.selectorHora}>
-            <DateTimePicker
-              value={selectorHora === "inicio" ? horaInicio : horaFin}
-              mode="time"
-              display={Platform.OS === "ios" ? "spinner" : "default"}
-              onValueChange={seleccionarHora}
-              onDismiss={() => setSelectorHora(null)}
-              is24Hour={false}
-              themeVariant="light"
-              textColor="#000000"
-            />
-            {Platform.OS === "ios" && (
-              <Button size="small" appearance="ghost" onPress={() => setSelectorHora(null)}>Aceptar</Button>
-            )}
-          </View>
-        )}
+        {selectorDeHora("fin")}
 
-        <CampoFecha label="Fecha de inicio" valor={fechaBase} onCambiar={setFechaBase} />
+        <CampoFecha label="Fecha de Inicio" valor={fechaBase} onCambiar={setFechaBase} />
 
         <Text style={styles.etiqueta}>Repetición</Text>
         <Pressable style={styles.selectorPersonalizado} onPress={() => setMenu("repeticion")}>
@@ -156,24 +167,30 @@ export default function FormularioClase() {
           <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />
         </Pressable>
 
-        <Campo
-          label="Aula"
-          value={aula}
-          onChangeText={setAula}
-          placeholder="Aula o salón (opcional)"
-          maxLength={50}
-          style={styles.input}
-        />
+        <View {...campo("aula")}>
+          <Campo
+            label="Aula"
+            value={aula}
+            onChangeText={setAula}
+            placeholder="Aula o salón (opcional)"
+            maxLength={50}
+            style={styles.input}
+            {...enfoque("aula")}
+          />
+        </View>
 
-        <Campo
-          label="Nota"
-          value={nota}
-          onChangeText={setNota}
-          placeholder="Agrega una descripción o nota (opcional)"
-          multiline
-          textStyle={styles.textoMultilinea}
-          style={[styles.input, styles.campoNota]}
-        />
+        <View {...campo("nota")}>
+          <Campo
+            label="Nota"
+            value={nota}
+            onChangeText={setNota}
+            placeholder="Agrega una descripción o nota (opcional)"
+            multiline
+            textStyle={styles.textoMultilinea}
+            style={[styles.input, styles.campoNota]}
+            {...enfoque("nota")}
+          />
+        </View>
       </ScrollView>
 
       <View style={styles.pie}>
@@ -181,12 +198,13 @@ export default function FormularioClase() {
           size="giant"
           onPress={guardarYSalir}
           disabled={guardando}
-          accessoryLeft={Icono(editando ? "save-outline" : "plus-outline")}
+          accessoryLeft={editando ? SaveIcon : PlusIcon}
           style={styles.botonGuardar}
         >
-          {guardando ? "Guardando..." : editando ? "Guardar cambios" : "Crear clase"}
+          {guardando ? "Guardando..." : editando ? "Guardar Cambios" : "Crear Clase"}
         </Button>
       </View>
+      </KeyboardAvoidingView>
 
       <Modal visible={menu !== null} transparent animationType="fade" onRequestClose={cerrar}>
         <Pressable style={styles.fondoModal} onPress={cerrar}>
@@ -203,10 +221,10 @@ export default function FormularioClase() {
               <Pressable
                 style={styles.opcion}
                 accessibilityRole="button"
-                onPress={irACrearAsignatura}
+                onPress={() => { cerrar(); router.push({ pathname: "/asignaturas", params: { crear: "1" } }); }}
               >
                 <PlusIcon fill={Color.primary} style={styles.iconoOpcion} />
-                <Text style={[styles.textoOpcion, styles.textoOpcionIcono, styles.textoCrear]}>Crear asignatura</Text>
+                <Text style={[styles.textoOpcion, styles.textoOpcionIcono, styles.textoCrear]}>Crear Asignatura</Text>
               </Pressable>
             )}
             {menu === "asignatura" && asignaturas.map((opcion) => (
@@ -217,15 +235,15 @@ export default function FormularioClase() {
               >
                 <View style={[styles.puntoColor, { backgroundColor: opcion.color }]} />
                 <Text style={[styles.textoOpcion, styles.textoOpcionIcono]}>
-                  {opcion.nombre} · {opcion.semestre}
+                  {opcion.nombre}
                 </Text>
-                {idAsignatura === opcion.idAsignatura && <Icon name="checkmark" fill={Color.primary} style={styles.checkIcono} />}
+                {idAsignatura === opcion.idAsignatura && <CheckIcon fill={Color.primary} style={styles.checkIcono} />}
               </Pressable>
             ))}
             {menu === "repeticion" && REPETICIONES.map((opcion) => (
               <Pressable key={opcion} style={styles.opcion} onPress={() => { setRepeticion(opcion); cerrar(); }}>
                 <Text style={styles.textoOpcion}>{opcion}</Text>
-                {repeticion === opcion && <Icon name="checkmark" fill={Color.primary} style={styles.checkIcono} />}
+                {repeticion === opcion && <CheckIcon fill={Color.primary} style={styles.checkIcono} />}
               </Pressable>
             ))}
             <Button appearance="ghost" onPress={cerrar} style={styles.cerrarModal}>Cancelar</Button>
@@ -233,12 +251,14 @@ export default function FormularioClase() {
         </Pressable>
       </Modal>
       {dialogo}
+      <AvisoHost />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   contenedor: { flex: 1, backgroundColor: Color.white },
+  avoidante: { flex: 1 },
   encabezado: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 22, paddingTop: 12, paddingBottom: 20 },
   botonRegresar: { width: 40, height: 40, justifyContent: "center" },
   botonEliminar: { alignItems: "flex-end" },

@@ -8,9 +8,9 @@
  * `semestresRepository`; después de cada cambio se solicita una sincronización
  * en segundo plano y, cuando termina, la lista se recarga sola.
  */
+import { avisar } from "@/viewModels/comun/avisos";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert } from "react-native";
 import type { Agenda } from "@/models/agenda";
 import {
   esSemestreActivo,
@@ -87,7 +87,7 @@ export function useSemestresViewModel() {
     } catch (error: any) {
       console.error("Error obteniendo semestres:", error);
 
-      Alert.alert(
+      avisar(
         "Error",
         error.message || "No fue posible obtener los semestres.",
       );
@@ -168,7 +168,7 @@ export function useSemestresViewModel() {
     const mensajeError = validarDatosSemestre(datos);
 
     if (mensajeError) {
-      Alert.alert("Aviso", mensajeError);
+      avisar("Aviso", mensajeError);
       return;
     }
 
@@ -195,7 +195,7 @@ export function useSemestresViewModel() {
 
       sincronizar();
 
-      Alert.alert(
+      avisar(
         "Correcto",
         estabaEditando
           ? "Semestre actualizado correctamente."
@@ -204,7 +204,7 @@ export function useSemestresViewModel() {
     } catch (error: any) {
       console.error("Error guardando semestre:", error);
 
-      Alert.alert(
+      avisar(
         "Error",
         error.message || "No fue posible guardar el semestre.",
       );
@@ -222,14 +222,10 @@ export function useSemestresViewModel() {
   const manejarSeleccion = (semestre: SemestreLocal) => {
     if (esSemestreActivo(semestre)) return;
 
-    Alert.alert(
-      "Seleccionar semestre",
+    avisar(
+      "Seleccionar Semestre",
       `¿Deseas seleccionar "${semestre.nombre}" como tu semestre activo?`,
       [
-        {
-          text: "Cancelar",
-          style: "cancel",
-        },
         {
           text: "Seleccionar",
           onPress: async () => {
@@ -240,19 +236,23 @@ export function useSemestresViewModel() {
               await cargarSemestres();
               sincronizar();
 
-              Alert.alert(
+              avisar(
                 "Correcto",
                 `"${semestre.nombre}" ahora es tu semestre activo.`,
               );
             } catch (error: any) {
               console.error("Error seleccionando semestre:", error);
 
-              Alert.alert(
+              avisar(
                 "Error",
                 error.message || "No fue posible seleccionar el semestre.",
               );
             }
           },
+        },
+        {
+          text: "Cancelar",
+          style: "cancel",
         },
       ],
     );
@@ -267,7 +267,7 @@ export function useSemestresViewModel() {
    */
   const manejarEliminacion = (semestre: SemestreLocal) => {
     if (semestres.length <= 1) {
-      Alert.alert(
+      avisar(
         "No es posible eliminar",
         "Debes conservar al menos un semestre.",
       );
@@ -276,16 +276,12 @@ export function useSemestresViewModel() {
 
     const activo = esSemestreActivo(semestre);
 
-    Alert.alert(
-      "Eliminar semestre",
+    avisar(
+      "Eliminar Semestre",
       activo
         ? `¿Deseas eliminar "${semestre.nombre}"? Se borrarán sus asignaturas, clases, tareas y exámenes, y otro semestre pasará a ser el activo.`
         : `¿Estás seguro de eliminar "${semestre.nombre}"? Se borrarán sus asignaturas, clases, tareas y exámenes. Esta acción no se puede deshacer.`,
       [
-        {
-          text: "Cancelar",
-          style: "cancel",
-        },
         {
           text: "Eliminar",
           style: "destructive",
@@ -297,16 +293,20 @@ export function useSemestresViewModel() {
               await cargarSemestres();
               sincronizar();
 
-              Alert.alert("Correcto", "Semestre eliminado correctamente.");
+              avisar("Correcto", "Semestre eliminado correctamente.");
             } catch (error: any) {
               console.error("Error eliminando semestre:", error);
 
-              Alert.alert(
+              avisar(
                 "Error",
                 error.message || "No fue posible eliminar el semestre.",
               );
             }
           },
+        },
+        {
+          text: "Cancelar",
+          style: "cancel",
         },
       ],
     );

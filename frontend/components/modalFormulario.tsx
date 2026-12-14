@@ -7,6 +7,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import AvisoHost from "@/components/avisoHost";
 import { Color } from "@/constants/theme";
 
 interface ModalFormularioProps {
@@ -34,7 +35,7 @@ interface ModalFormularioProps {
  * @param props.titulo - Título del formulario.
  * @param props.textoGuardar - Texto del botón principal.
  * @param props.guardando - Deshabilita los botones mientras se guarda.
- * @param props.onCerrar - Se ejecuta al cancelar o tocar fuera del modal.
+ * @param props.onCerrar - Se ejecuta al cancelar.
  * @param props.onGuardar - Se ejecuta al confirmar.
  * @param props.children - Campos del formulario.
  */
@@ -53,7 +54,6 @@ export default function ModalFormulario({
     <Modal
       visible={visible}
       backdropStyle={styles.fondo}
-      onBackdropPress={onCerrar}
     >
       {/* Tamaño explícito: el modal de UI Kitten no le da alto a su contenido. */}
       <KeyboardAvoidingView
@@ -94,6 +94,7 @@ export default function ModalFormulario({
             </Button>
           </View>
         </View>
+        <AvisoHost />
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -118,6 +119,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#F3F2F6",
     padding: 16,
+    paddingTop: 24,
     backgroundColor: "#FFFFFF",
     elevation: 6,
     shadowColor: "#77718A",

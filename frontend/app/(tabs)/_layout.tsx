@@ -3,9 +3,8 @@ import { Redirect, Tabs, useRouter } from "expo-router";
 import { useState } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
 import {
-  CalendarIcon, HomeIcon, PlannerIcon, PlusIcon, SettingsIcon,
+  BellIcon, CalendarIcon, ClassIcon, ExamIcon, HomeIcon, PlannerIcon, PlusIcon, SettingsIcon, TaskIcon,
 } from "@/components/icons";
-import { BellIcon, ClassIcon, ExamIcon, TaskIcon } from "@/components/iconosFormulario";
 import { useProteccionSesion } from "@/viewModels/auth/useProteccionSesion";
 import { Color } from "@/constants/theme";
 

@@ -176,7 +176,7 @@ const styles = StyleSheet.create({
   },
 
   listado: {
-    gap: 18,
+    gap: 12,
   },
 
   vacio: {

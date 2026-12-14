@@ -1,5 +1,5 @@
 /**
- * Vista "Mis Agendas".
+ * Vista "Agendas".
  * Solo contiene la interfaz; el estado y las acciones están en `useAgendasViewModel`.
  */
 import { Button, Text } from "@ui-kitten/components";
@@ -42,7 +42,7 @@ export default function AgendasView() {
         </TouchableOpacity>
 
         <Text category="h4" style={styles.titulo}>
-          Mis Agendas
+          Agendas
         </Text>
 
         <View style={styles.encabezadoLateral} />

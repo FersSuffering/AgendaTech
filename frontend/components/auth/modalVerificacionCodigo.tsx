@@ -1,6 +1,8 @@
-import { Button, Card, Input, Modal, Text } from "@ui-kitten/components";
+import { Button, Card, Input, Text } from "@ui-kitten/components";
+import AvisoHost from "@/components/avisoHost";
 import {
   KeyboardAvoidingView,
+  Modal,
   ScrollView,
   StyleSheet,
   View,
@@ -19,12 +21,15 @@ interface ModalVerificacionCodigoProps {
 /**
  * Modal para capturar y verificar el código de 6 dígitos enviado al correo.
  * El botón "Continuar" solo se habilita cuando el código tiene 6 dígitos.
+ * Usa el `Modal` de React Native (pantalla completa) para que
+ * `KeyboardAvoidingView` pueda levantar la tarjeta cuando se abre el teclado
+ * numérico y el código se vea mientras se escribe.
  *
  * @param props.visible - Indica si el modal está visible.
  * @param props.codigo - Valor actual del código.
  * @param props.verificando - Deshabilita los botones mientras se verifica.
  * @param props.onCambiarCodigo - Se ejecuta al escribir en el campo.
- * @param props.onCerrar - Se ejecuta al cancelar o tocar fuera del modal.
+ * @param props.onCerrar - Se ejecuta al cancelar.
  * @param props.onVerificar - Se ejecuta al presionar "Continuar".
  */
 export default function ModalVerificacionCodigo({
@@ -38,14 +43,15 @@ export default function ModalVerificacionCodigo({
   return (
     <Modal
       visible={visible}
-      backdropStyle={styles.fondo}
-      onBackdropPress={onCerrar}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={() => {
+        if (!verificando) onCerrar();
+      }}
     >
-      <KeyboardAvoidingView
-        behavior="padding"
-        keyboardVerticalOffset={0}
-        style={styles.teclado}
-      >
+      <KeyboardAvoidingView behavior="padding" style={styles.teclado}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -99,20 +105,17 @@ export default function ModalVerificacionCodigo({
             </View>
           </Card>
         </ScrollView>
+        <AvisoHost />
       </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  fondo: {
-    backgroundColor: "rgba(30, 25, 50, 0.42)",
-  },
-
   teclado: {
-    width: "100%",
     flex: 1,
     justifyContent: "center",
+    backgroundColor: "rgba(30, 25, 50, 0.42)",
   },
 
   contenidoScroll: {
@@ -128,6 +131,7 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
     borderRadius: 26,
     padding: 12,
+    paddingTop: 22,
     backgroundColor: "#FFFFFF",
   },
 

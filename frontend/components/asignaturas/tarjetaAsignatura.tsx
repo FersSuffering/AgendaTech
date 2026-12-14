@@ -1,8 +1,9 @@
-import { Button, Card, Text } from "@ui-kitten/components";
+import { Button, Text } from "@ui-kitten/components";
 import { StyleSheet, View } from "react-native";
 import { DeleteIcon, EditIcon } from "@/components/icons";
 import { Color } from "@/constants/theme";
 import type { AsignaturaLocal } from "@/models/asignatura";
+import { colorSobre, conOpacidad } from "@/utils/colores";
 
 interface TarjetaAsignaturaProps {
   asignatura: AsignaturaLocal;
@@ -11,8 +12,9 @@ interface TarjetaAsignaturaProps {
 }
 
 /**
- * Tarjeta que muestra una asignatura con su color, la inicial de su nombre,
- * profesor y aula, y las acciones de editar y eliminar.
+ * Tarjeta de una asignatura, del color de la asignatura (igual que las del
+ * tablero de inicio): su inicial, el nombre, profesor y aula, y las acciones
+ * de editar y eliminar.
  *
  * @param props.asignatura - Asignatura a mostrar.
  * @param props.onEditar - Se ejecuta al presionar el botón de editar.
@@ -23,31 +25,32 @@ export default function TarjetaAsignatura({
   onEditar,
   onEliminar,
 }: TarjetaAsignaturaProps) {
+  const color = asignatura.color || Color.primary;
   const detalle = [asignatura.profesor, asignatura.aula]
     .filter(Boolean)
     .join(" · ");
 
   return (
-    <Card style={styles.tarjeta}>
-      <View style={styles.contenido}>
-        <View
-          style={[styles.insignia, { backgroundColor: asignatura.color }]}
-        >
-          <Text style={styles.inicial}>
-            {asignatura.nombre.trim().charAt(0).toUpperCase()}
-          </Text>
-        </View>
-
-        <View style={styles.informacion}>
-          <Text category="h6" style={styles.nombre}>
-            {asignatura.nombre}
-          </Text>
-
-          {detalle !== "" && <Text style={styles.detalle}>{detalle}</Text>}
-        </View>
+    <View style={[styles.tarjeta, { backgroundColor: conOpacidad(color, 0.14) }]}>
+      <View style={[styles.insignia, { backgroundColor: color }]}>
+        <Text style={[styles.inicial, { color: colorSobre(color, Color.text) }]}>
+          {asignatura.nombre.trim().charAt(0).toUpperCase()}
+        </Text>
       </View>
 
-      {/* ACCIONES */}
+      <View style={styles.informacion}>
+        <Text numberOfLines={1} style={styles.nombre}>
+          {asignatura.nombre}
+        </Text>
+
+        {detalle !== "" && (
+          <Text numberOfLines={1} style={styles.detalle}>
+            {detalle}
+          </Text>
+        )}
+      </View>
+
+      {/* ACCIONES (a la derecha, en la misma fila) */}
       <View style={styles.acciones}>
         <Button
           size="small"
@@ -58,6 +61,7 @@ export default function TarjetaAsignatura({
           )}
           onPress={() => onEditar(asignatura)}
           style={styles.botonIcono}
+          accessibilityLabel="Editar asignatura"
         />
 
         <Button
@@ -65,70 +69,55 @@ export default function TarjetaAsignatura({
           appearance="ghost"
           status="danger"
           accessoryLeft={(props) => (
-            <DeleteIcon {...props} fill="red" style={styles.iconoAccion} />
+            <DeleteIcon {...props} fill={Color.danger} style={styles.iconoAccion} />
           )}
           onPress={() => onEliminar(asignatura)}
           style={styles.botonIcono}
+          accessibilityLabel="Eliminar asignatura"
         />
       </View>
-    </Card>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   tarjeta: {
-    borderRadius: 26,
-    borderWidth: 1,
-    borderColor: "#F3F2F6",
-    backgroundColor: "#FFFFFF",
-    padding: 13,
-    elevation: 1,
-    shadowColor: "#77718A",
-    shadowOpacity: 0.045,
-    shadowRadius: 12,
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-  },
-
-  contenido: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 16,
-    paddingBottom: 7,
-    paddingHorizontal: 5,
+    borderRadius: 24,
+    paddingLeft: 16,
+    paddingRight: 8,
+    paddingVertical: 14,
   },
 
   insignia: {
-    width: 54,
-    height: 54,
-    borderRadius: 17,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
 
   inicial: {
-    color: "#FFFFFF",
-    fontSize: 24,
-    fontWeight: "bold",
+    fontSize: 18,
+    fontWeight: "700",
   },
 
   informacion: {
     flex: 1,
-    gap: 6,
+    marginHorizontal: 14,
   },
 
   nombre: {
-    color: "#292832",
-    fontWeight: "bold",
-    fontSize: 18,
-    flexShrink: 1,
+    color: Color.text,
+    fontSize: 16,
+    fontWeight: "700",
   },
 
   detalle: {
     color: Color.secondaryText,
     fontSize: 13,
+    marginTop: 3,
   },
 
   // ACCIONES
@@ -136,12 +125,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
-    gap: 8,
-    paddingHorizontal: 5,
-    paddingTop: 10,
-    marginTop: 4,
-    borderTopWidth: 1,
-    borderTopColor: "#F5F4F7",
   },
 
   botonIcono: {

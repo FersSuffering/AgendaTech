@@ -70,8 +70,8 @@ export default function CampoFecha({
             status="basic"
             value={formatearFecha(valor)}
             editable={false}
-            accessoryRight={(props) => (
-              <CalendarIcon {...props} selected={abierto} />
+            accessoryLeft={(props) => (
+              <CalendarIcon {...props} selected={abierto} fill={Color.primary} />
             )}
             style={styles.input}
             textStyle={styles.textoInput}

@@ -9,9 +9,9 @@
  * conexión. Después de cada cambio se solicita una sincronización en segundo
  * plano; cuando termina, la lista se recarga sola.
  */
+import { avisar } from "@/viewModels/comun/avisos";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert } from "react-native";
 import {
   esAgendaActiva,
   ordenarAgendasActivaPrimero,
@@ -63,7 +63,7 @@ export function useAgendasViewModel() {
     } catch (error: any) {
       console.error("Error obteniendo agendas:", error);
 
-      Alert.alert(
+      avisar(
         "Error",
         error.message || "No fue posible obtener las agendas.",
       );
@@ -133,12 +133,12 @@ export function useAgendasViewModel() {
     const nombreLimpio = nombre.trim();
 
     if (!nombreLimpio) {
-      Alert.alert("Aviso", "Ingresa el nombre de la agenda.");
+      avisar("Aviso", "Ingresa el nombre de la agenda.");
       return;
     }
 
     if (nombreLimpio.length > 100) {
-      Alert.alert("Aviso", "El nombre no puede superar los 100 caracteres.");
+      avisar("Aviso", "El nombre no puede superar los 100 caracteres.");
       return;
     }
 
@@ -166,7 +166,7 @@ export function useAgendasViewModel() {
 
       sincronizar();
 
-      Alert.alert(
+      avisar(
         "Correcto",
         estabaEditando
           ? "Agenda actualizada correctamente."
@@ -175,7 +175,7 @@ export function useAgendasViewModel() {
     } catch (error: any) {
       console.error("Error guardando agenda:", error);
 
-      Alert.alert(
+      avisar(
         "Error",
         error.message || "No fue posible guardar la agenda.",
       );
@@ -193,14 +193,10 @@ export function useAgendasViewModel() {
   const manejarSeleccion = (agenda: Agenda) => {
     if (esAgendaActiva(agenda)) return;
 
-    Alert.alert(
-      "Seleccionar agenda",
+    avisar(
+      "Seleccionar Agenda",
       `¿Deseas seleccionar "${agenda.nombre}" como tu agenda activa?`,
       [
-        {
-          text: "Cancelar",
-          style: "cancel",
-        },
         {
           text: "Seleccionar",
           onPress: async () => {
@@ -211,19 +207,23 @@ export function useAgendasViewModel() {
               await cargarAgendas();
               sincronizar();
 
-              Alert.alert(
+              avisar(
                 "Correcto",
                 `"${agenda.nombre}" ahora es tu agenda activa.`,
               );
             } catch (error: any) {
               console.error("Error seleccionando agenda:", error);
 
-              Alert.alert(
+              avisar(
                 "Error",
                 error.message || "No fue posible seleccionar la agenda.",
               );
             }
           },
+        },
+        {
+          text: "Cancelar",
+          style: "cancel",
         },
       ],
     );
@@ -238,7 +238,7 @@ export function useAgendasViewModel() {
    */
   const manejarEliminacion = (agenda: Agenda) => {
     if (agendas.length <= 1) {
-      Alert.alert(
+      avisar(
         "No es posible eliminar",
         "Debes conservar al menos una agenda activa.",
       );
@@ -253,16 +253,12 @@ export function useAgendasViewModel() {
 
     if (!agendaReemplazo) return;
 
-    Alert.alert(
-      "Eliminar agenda",
+    avisar(
+      "Eliminar Agenda",
       activa
         ? `¿Deseas eliminar "${agenda.nombre}"? "${agendaReemplazo.nombre}" será tu nueva agenda activa.`
         : `¿Estás seguro de eliminar "${agenda.nombre}"? Esta acción no se puede deshacer.`,
       [
-        {
-          text: "Cancelar",
-          style: "cancel",
-        },
         {
           text: "Eliminar",
           style: "destructive",
@@ -281,7 +277,7 @@ export function useAgendasViewModel() {
               await cargarAgendas();
               sincronizar();
 
-              Alert.alert(
+              avisar(
                 "Correcto",
                 activa
                   ? `Agenda eliminada. "${agendaReemplazo.nombre}" ahora es tu agenda activa.`
@@ -290,12 +286,16 @@ export function useAgendasViewModel() {
             } catch (error: any) {
               console.error("Error eliminando agenda:", error);
 
-              Alert.alert(
+              avisar(
                 "Error",
                 error.message || "No fue posible eliminar la agenda.",
               );
             }
           },
+        },
+        {
+          text: "Cancelar",
+          style: "cancel",
         },
       ],
     );

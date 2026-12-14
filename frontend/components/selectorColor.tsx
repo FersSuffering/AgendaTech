@@ -1,11 +1,9 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, TouchableOpacity, View } from "react-native";
-import { Icon, Text, type IconProps } from "@ui-kitten/components";
+import { Text } from "@ui-kitten/components";
+import { CheckIcon, ChevronDownIcon } from "@/components/icons";
 import { paletaColores } from "@/constants/colores";
 import { Color } from "@/constants/theme";
-
-const CheckIcon = (props: IconProps) => <Icon {...props} name="checkmark" />;
-const ChevronDownIcon = (props: IconProps) => <Icon {...props} name="chevron-down" />;
 
 interface SelectorColorProps {
   label: string;

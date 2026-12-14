@@ -4,9 +4,9 @@
  * Contiene el estado del formulario, las validaciones y las acciones
  * (iniciar sesión, navegar). La vista solo consume lo que este hook devuelve.
  */
+import { avisar } from "@/viewModels/comun/avisos";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert } from "react-native";
 import { useAuth } from "@/viewModels/auth/authContext";
 import { irSinHistorial } from "@/viewModels/auth/navegacionSesion";
 import { obtenerMensajeError } from "@/utils/errores";
@@ -38,7 +38,7 @@ export function useLoginViewModel() {
    */
   const manejarInicioSesion = async () => {
     if (!correo.trim() || !password.trim()) {
-      Alert.alert(
+      avisar(
         "Campos incompletos",
         "Ingresa tu correo electrónico y contraseña.",
       );
@@ -46,7 +46,7 @@ export function useLoginViewModel() {
     }
 
     if (!esCorreoValido(correo)) {
-      Alert.alert(
+      avisar(
         "Correo inválido",
         "Verifica que tu correo electrónico sea correcto.",
       );
@@ -59,7 +59,7 @@ export function useLoginViewModel() {
       // Iniciar sesión y actualizar el contexto
       await iniciarSesion(correo.trim().toLowerCase(), password);
 
-      Alert.alert("¡Bienvenido!", "Se ha iniciado sesión correctamente.", [
+      avisar("¡Bienvenido!", "Se ha iniciado sesión correctamente.", [
         {
           text: "Continuar",
           onPress: () => irSinHistorial(router, "/(tabs)"),
@@ -71,7 +71,7 @@ export function useLoginViewModel() {
         "Ocurrió un error inesperado.",
       );
 
-      Alert.alert("Error", mensaje);
+      avisar("Error", mensaje);
     } finally {
       setCargando(false);
     }

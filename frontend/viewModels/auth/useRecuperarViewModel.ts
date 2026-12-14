@@ -4,9 +4,9 @@
  * Flujo: el usuario captura su correo, se envía un código y se verifica en un
  * modal. Si el código es correcto, navega a la pantalla de restablecer.
  */
+import { avisar } from "@/viewModels/comun/avisos";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert } from "react-native";
 import {
   recuperarPassword,
   verificarCodigoRecuperacion,
@@ -45,7 +45,7 @@ export function useRecuperarViewModel() {
    */
   const manejarRecuperacion = async () => {
     if (!correo.trim()) {
-      Alert.alert(
+      avisar(
         "Campo incompleto",
         "Ingresa tu correo electrónico para continuar.",
       );
@@ -53,7 +53,7 @@ export function useRecuperarViewModel() {
     }
 
     if (!esCorreoValido(correo)) {
-      Alert.alert(
+      avisar(
         "Correo inválido",
         "Verifica que tu correo electrónico sea correcto.",
       );
@@ -76,7 +76,7 @@ export function useRecuperarViewModel() {
         "Ocurrió un error inesperado.",
       );
 
-      Alert.alert("Error al recuperar contraseña", mensaje);
+      avisar("Error al recuperar contraseña", mensaje);
     } finally {
       setCargando(false);
     }
@@ -99,7 +99,7 @@ export function useRecuperarViewModel() {
    */
   const manejarVerificacionCodigo = async () => {
     if (!codigo.trim()) {
-      Alert.alert(
+      avisar(
         "Campo incompleto",
         "Ingresa el código que recibiste en tu correo.",
       );
@@ -107,7 +107,7 @@ export function useRecuperarViewModel() {
     }
 
     if (!esCodigoVerificacionValido(codigo)) {
-      Alert.alert(
+      avisar(
         "Código inválido",
         "El código debe contener exactamente 6 dígitos.",
       );
@@ -134,7 +134,7 @@ export function useRecuperarViewModel() {
         "No fue posible verificar el código.",
       );
 
-      Alert.alert("Error de verificación", mensaje);
+      avisar("Error de verificación", mensaje);
     } finally {
       setVerificando(false);
     }

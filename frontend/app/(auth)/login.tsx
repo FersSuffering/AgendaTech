@@ -198,24 +198,26 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
 
-  recuperarEnlace: {
-    fontSize: 12,
-    color: Color.primary,
-    fontWeight: "700",
-    marginBottom: 10,
-  },
-
   recuperarContenedor: {
     marginTop: -5,
     marginBottom: 25,
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
+    // Misma línea base: el texto y el enlace se leen como un solo renglón.
+    alignItems: "baseline",
   },
 
   recuperarTexto: {
     fontSize: 12,
+    lineHeight: 16,
     color: Color.secondaryText,
+  },
+
+  recuperarEnlace: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: Color.primary,
+    fontWeight: "700",
   },
 
   registrarContenedor: {

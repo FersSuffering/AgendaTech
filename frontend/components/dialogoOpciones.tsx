@@ -1,6 +1,8 @@
 import { Text } from "@ui-kitten/components";
+import { useEffect } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { Color } from "@/constants/theme";
+import { marcarCambioDeModal } from "@/viewModels/comun/avisos";
 
 /** Una opción del diálogo. `peligro` la muestra con texto rojo (acciones que eliminan). */
 export interface OpcionDialogo {
@@ -15,7 +17,7 @@ interface Props {
   mensaje?: string;
   opciones: OpcionDialogo[];
   onElegir: (clave: string) => void;
-  /** Se llama al tocar "Cancelar", el fondo o el botón atrás. */
+  /** Se llama al tocar "Cancelar" o el botón atrás. */
   onCancelar: () => void;
 }
 
@@ -26,9 +28,12 @@ interface Props {
 export default function DialogoOpciones({
   visible, titulo, mensaje, opciones, onElegir, onCancelar,
 }: Props) {
+  // Los avisos esperan a que termine la animación de este diálogo.
+  useEffect(() => { marcarCambioDeModal(); }, [visible]);
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancelar}>
-      <Pressable style={styles.fondo} onPress={onCancelar}>
+      <View style={styles.fondo}>
         <Pressable style={styles.contenido} onPress={(e) => e.stopPropagation()}>
           <Text category="h6" style={styles.titulo}>{titulo}</Text>
           {!!mensaje && <Text style={styles.mensaje}>{mensaje}</Text>}
@@ -51,7 +56,7 @@ export default function DialogoOpciones({
             </Pressable>
           </View>
         </Pressable>
-      </Pressable>
+      </View>
     </Modal>
   );
 }

@@ -68,24 +68,24 @@ export default function ModalAsignatura({
       />
 
       <Campo
-        label="Profesor (opcional)"
-        placeholder="Ej. Ana López"
+        label="Profesor"
+        placeholder="Ej. Ana López (opcional)"
         value={formulario.profesor}
         onChangeText={(valor) => onCambiarCampo("profesor", valor)}
         maxLength={maxProfesor}
       />
 
       <Campo
-        label="Aula (opcional)"
-        placeholder="Ej. Edificio B, 204"
+        label="Aula"
+        placeholder="Ej. Edificio B, 204 (opcional)"
         value={formulario.aula}
         onChangeText={(valor) => onCambiarCampo("aula", valor)}
         maxLength={maxAula}
       />
 
       <Campo
-        label="Notas (opcional)"
-        placeholder="Escribe una nota"
+        label="Nota"
+        placeholder="Escribe una nota (opcional)"
         value={formulario.notas}
         onChangeText={(valor) => onCambiarCampo("notas", valor)}
         maxLength={maxNotas}

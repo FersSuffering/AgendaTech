@@ -3,21 +3,18 @@
  * Una clase pertenece a una asignatura (de ahí toma su color), ocurre en uno o
  * varios días de la semana entre una hora de inicio y una de fin, y se repite.
  */
+import { avisar } from "@/viewModels/comun/avisos";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
-import { Alert } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  DIAS_SEMANA, claseTieneVariosDias, diaDeFecha, esClaseBase, esClaseRepetida, nombreDiaPlural,
-  validarDatosClase, type DatosClase,
+  DIAS_SEMANA, esClaseBase, esClaseRepetida, validarDatosClase, type DatosClase,
 } from "@/models/clase";
 import type { Repeticion } from "@/models/jerarquia";
 import {
   crearClaseLocal,
   editarClaseLocal,
-  editarDiaClaseLocal,
   editarSerieClaseLocal,
   eliminarClaseLocal,
-  eliminarDiaClaseLocal,
   eliminarSerieClaseLocal,
   excluirInstanciaClaseLocal,
   obtenerClasePorId,
@@ -33,7 +30,7 @@ import { fechaATexto, esFechaValida, textoAFecha } from "@/utils/fechas";
 import { useAuth } from "@/viewModels/auth/authContext";
 import { useSync } from "@/viewModels/sync/syncContext";
 import {
-  OPCION_DIA, OPCION_TODAS, preguntaEditar, preguntaEliminar, useDialogoOpciones,
+  OPCION_TODAS, preguntaEditar, preguntaEliminar, useDialogoOpciones,
 } from "@/viewModels/comun/useDialogoOpciones";
 
 const horaSQL = (fecha: Date) =>
@@ -51,6 +48,13 @@ const textoAHora = (texto: string): Date => {
   return hora(h || 0, m || 0);
 };
 
+/** Una hora después de `inicio` (sin pasar de las 23:59). */
+const unaHoraDespues = (inicio: Date): Date => {
+  const fin = new Date(inicio);
+  fin.setHours(Math.min(inicio.getHours() + 1, 23), inicio.getHours() >= 23 ? 59 : inicio.getMinutes(), 0, 0);
+  return fin;
+};
+
 /** Día de la semana de hoy (la semana empieza en lunes). */
 const diaDeHoy = () => DIAS_SEMANA[(new Date().getDay() + 6) % 7].valor;
 
@@ -66,24 +70,22 @@ export function useClaseViewModel(idClase?: number, fechaInstancia?: string) {
 
   const [asignaturas, setAsignaturas] = useState<AsignaturaElegible[]>([]);
   const [idAsignatura, setIdAsignatura] = useState<number | null>(null);
-  // Asignatura que ya tenía la clase editada (puede ser de otro semestre).
-  const [asignaturaPropia, setAsignaturaPropia] = useState<AsignaturaElegible | null>(null);
   const [dias, setDias] = useState<string[]>(() => [diaDeHoy()]);
   const [horaInicio, setHoraInicioEstado] = useState(() => hora(7));
-  const [horaFin, setHoraFin] = useState(() => hora(8));
+  const [horaFin, setHoraFinEstado] = useState(() => hora(8));
+  // Mientras no se edite la hora de fin a mano, sigue a la de inicio (una hora después).
+  const finEditado = useRef(false);
   const [repeticion, setRepeticion] = useState<Repeticion>("Semanal");
   const [fechaBase, setFechaBase] = useState(() => fechaATexto(new Date()));
   const [aula, setAula] = useState("");
   const [nota, setNota] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [original, setOriginal] = useState<FilaClase | null>(null);
+  // Al editar: la asignatura que ya tenía, aunque sea de otro semestre (solo para mostrarla).
+  const [idAsignaturaOriginal, setIdAsignaturaOriginal] = useState<number | null>(null);
+  const [asignaturaOriginal, setAsignaturaOriginal] = useState<AsignaturaElegible | null>(null);
+  const [asignaturasCargadas, setAsignaturasCargadas] = useState(false);
   const { preguntar, dialogo } = useDialogoOpciones();
-
-  // Asignaturas del semestre activo, más la que ya tenía la clase al editarla.
-  const opciones =
-    asignaturaPropia && !asignaturas.some((x) => x.idAsignatura === asignaturaPropia.idAsignatura)
-      ? [asignaturaPropia, ...asignaturas]
-      : asignaturas;
 
   // Las asignaturas se recargan al volver a la pantalla (p. ej. tras crear una asignatura).
   useFocusEffect(
@@ -95,9 +97,10 @@ export function useClaseViewModel(idClase?: number, fechaInstancia?: string) {
           const lista = await listarAsignaturasElegibles(idUsuario);
           if (!activo) return;
           setAsignaturas(lista);
+          setAsignaturasCargadas(true);
           if (!editando) setIdAsignatura((actual) => actual ?? lista[0]?.idAsignatura ?? null);
         } catch (error: any) {
-          Alert.alert("Error", error?.message || "No fue posible cargar las asignaturas.");
+          avisar("Error", error?.message || "No fue posible cargar las asignaturas.");
         }
       })();
       return () => { activo = false; };
@@ -114,13 +117,12 @@ export function useClaseViewModel(idClase?: number, fechaInstancia?: string) {
         if (!activo || !c || c.eliminada) return;
         setOriginal(c);
         setIdAsignatura(c.idAsignatura);
-        if (idUsuario !== undefined) {
-          const propia = await obtenerAsignaturaElegible(idUsuario, c.idAsignatura);
-          if (activo) setAsignaturaPropia(propia);
-        }
+        setIdAsignaturaOriginal(c.idAsignatura);
         setDias(c.dias.split(","));
         setHoraInicioEstado(textoAHora(c.horaInicio));
-        setHoraFin(textoAHora(c.horaFin));
+        setHoraFinEstado(textoAHora(c.horaFin));
+        // La clase ya tiene su hora de fin: cambiar el inicio no la mueve (salvo que quede inválida).
+        finEditado.current = true;
         setRepeticion(c.repeticion);
         // Una instancia de una repetición muestra su propia fecha (no la fecha base de la clase).
         const fechaMostrada =
@@ -129,20 +131,46 @@ export function useClaseViewModel(idClase?: number, fechaInstancia?: string) {
         setAula(c.aula ?? "");
         setNota(c.nota ?? "");
       } catch (error: any) {
-        Alert.alert("Error", error?.message || "No fue posible cargar la clase.");
+        avisar("Error", error?.message || "No fue posible cargar la clase.");
       }
     })();
     return () => { activo = false; };
-  }, [idClase, fechaInstancia, idUsuario]);
+  }, [idClase, fechaInstancia]);
 
-  /** Cambia la hora de inicio; si la de fin deja de ser posterior, se mueve una hora después. */
+  // Busca la asignatura original (puede ser de otro semestre y por eso no estar en la lista).
+  useEffect(() => {
+    if (idAsignaturaOriginal === null || idUsuario === undefined) return;
+    let activo = true;
+    obtenerAsignaturaElegible(idUsuario, idAsignaturaOriginal)
+      .then((a) => { if (activo) setAsignaturaOriginal(a); })
+      .catch(() => { /* solo afecta cómo se muestra el selector */ });
+    return () => { activo = false; };
+  }, [idAsignaturaOriginal, idUsuario]);
+
+  /**
+   * Asignatura elegida y si es de otro semestre. La lista solo trae las del semestre
+   * activo; la original de un elemento editado se muestra aparte, con su semestre.
+   */
+  const enLista = asignaturas.find((a) => a.idAsignatura === idAsignatura);
+  const asignaturaSeleccionada =
+    enLista ?? (asignaturaOriginal?.idAsignatura === idAsignatura ? asignaturaOriginal : null);
+  const asignaturaDeOtroSemestre = !enLista && asignaturasCargadas && asignaturaSeleccionada !== null;
+
+  /**
+   * Cambia la hora de inicio y propone la de fin una hora después. Si la hora de
+   * fin ya se editó a mano, solo se mueve cuando deja de ser posterior al inicio.
+   */
   const setHoraInicio = (nueva: Date) => {
     setHoraInicioEstado(nueva);
-    if (horaSQL(horaFin) <= horaSQL(nueva)) {
-      const fin = new Date(nueva);
-      fin.setHours(Math.min(nueva.getHours() + 1, 23), nueva.getHours() >= 23 ? 59 : nueva.getMinutes(), 0, 0);
-      setHoraFin(fin);
+    if (!finEditado.current || horaSQL(horaFin) <= horaSQL(nueva)) {
+      setHoraFinEstado(unaHoraDespues(nueva));
     }
+  };
+
+  /** Cambia la hora de fin (edición manual: deja de seguir a la de inicio). */
+  const setHoraFin = (nueva: Date) => {
+    finEditado.current = true;
+    setHoraFinEstado(nueva);
   };
 
   /** Marca o desmarca un día. */
@@ -151,21 +179,14 @@ export function useClaseViewModel(idClase?: number, fechaInstancia?: string) {
       actuales.includes(dia) ? actuales.filter((d) => d !== dia) : [...actuales, dia],
     );
 
-  /** "los martes" si la clase tiene varios días (se puede editar o eliminar solo ese día); si no, nada. */
-  const textoDia = (): string | undefined => {
-    if (!original || !claseTieneVariosDias(original)) return undefined;
-    const dia = diaDeFecha(fechaInstancia ?? original.fechaBase);
-    return dia ? nombreDiaPlural(dia) : undefined;
-  };
-
   const guardar = async () => {
     if (idUsuario === undefined) return false;
     if (idAsignatura === null) {
-      Alert.alert("Aviso", "Primero crea una asignatura para poder asignarle una clase.");
+      avisar("Aviso", "Primero crea una asignatura para poder asignarle una clase.");
       return false;
     }
     if (!esFechaValida(fechaBase)) {
-      Alert.alert("Aviso", "La fecha no es válida.");
+      avisar("Aviso", "La fecha no es válida.");
       return false;
     }
 
@@ -182,18 +203,18 @@ export function useClaseViewModel(idClase?: number, fechaInstancia?: string) {
 
     const error = validarDatosClase(datos);
     if (error) {
-      Alert.alert("Aviso", error);
+      avisar("Aviso", error);
       return false;
     }
 
     // Una clase repetida pregunta si se edita una sola instancia o todas.
     const repetida = idClase !== undefined && !!original && esClaseRepetida(original);
-    let alcance: "una" | "dia" | "todas" = "todas";
+    let alcance: "una" | "todas" = "todas";
     if (repetida) {
-      const nombreAsignatura = opciones.find((a) => a.idAsignatura === idAsignatura)?.nombre ?? "La clase";
-      const clave = await preguntar(preguntaEditar("clase", nombreAsignatura, textoDia()));
+      const nombreAsignatura = asignaturas.find((a) => a.idAsignatura === idAsignatura)?.nombre ?? "La clase";
+      const clave = await preguntar(preguntaEditar("clase", nombreAsignatura));
       if (clave === null) return false;
-      alcance = clave === OPCION_TODAS ? "todas" : clave === OPCION_DIA ? "dia" : "una";
+      alcance = clave === OPCION_TODAS ? "todas" : "una";
     }
 
     try {
@@ -201,8 +222,6 @@ export function useClaseViewModel(idClase?: number, fechaInstancia?: string) {
       if (idClase !== undefined) {
         if (repetida && original && alcance === "una" && esClaseBase(original)) {
           await separarInstanciaClaseLocal(idUsuario, idClase, fechaInstancia ?? original.fechaBase, datos);
-        } else if (repetida && original && alcance === "dia") {
-          await editarDiaClaseLocal(idUsuario, idClase, fechaInstancia ?? original.fechaBase, datos);
         } else if (repetida && original && alcance === "todas") {
           // Si no se movió la fecha de la instancia, la repetición conserva su fecha base.
           const fechaSerie =
@@ -215,10 +234,10 @@ export function useClaseViewModel(idClase?: number, fechaInstancia?: string) {
         }
       } else await crearClaseLocal(idUsuario, datos);
       sincronizar();
-      Alert.alert("Correcto", editando ? "La clase se actualizó correctamente." : "La clase se guardó correctamente.");
+      avisar("Correcto", editando ? "La clase se actualizó correctamente." : "La clase se guardó correctamente.");
       return true;
     } catch (error: any) {
-      Alert.alert("Error", error.message || "No fue posible guardar la clase.");
+      avisar("Error", error.message || "No fue posible guardar la clase.");
       return false;
     } finally {
       setGuardando(false);
@@ -233,15 +252,13 @@ export function useClaseViewModel(idClase?: number, fechaInstancia?: string) {
     if (idClase === undefined || idUsuario === undefined) return false;
 
     const repetida = !!original && esClaseRepetida(original);
-    const nombreAsignatura = opciones.find((a) => a.idAsignatura === idAsignatura)?.nombre ?? "La clase";
-    const clave = await preguntar(preguntaEliminar("clase", nombreAsignatura, repetida, textoDia()));
+    const nombreAsignatura = asignaturas.find((a) => a.idAsignatura === idAsignatura)?.nombre ?? "La clase";
+    const clave = await preguntar(preguntaEliminar("clase", nombreAsignatura, repetida));
     if (clave === null) return false;
 
     try {
       setGuardando(true);
-      if (repetida && clave === OPCION_DIA && original) {
-        await eliminarDiaClaseLocal(idUsuario, idClase, fechaInstancia ?? original.fechaBase);
-      } else if (repetida && clave !== OPCION_TODAS) {
+      if (repetida && clave !== OPCION_TODAS) {
         // Una sola instancia: si es la base de la repetición, su fecha deja de mostrarse;
         // si es una instancia suelta, se elimina esa clase.
         if (original && esClaseBase(original)) {
@@ -257,7 +274,7 @@ export function useClaseViewModel(idClase?: number, fechaInstancia?: string) {
       sincronizar();
       return true;
     } catch (error: any) {
-      Alert.alert("Error", error?.message || "No fue posible eliminar la clase.");
+      avisar("Error", error?.message || "No fue posible eliminar la clase.");
       return false;
     } finally {
       setGuardando(false);
@@ -265,7 +282,7 @@ export function useClaseViewModel(idClase?: number, fechaInstancia?: string) {
   };
 
   return {
-    editando, eliminar, dialogo, asignaturas: opciones, idAsignatura, setIdAsignatura, dias, alternarDia,
+    editando, eliminar, dialogo, asignaturas, asignaturaSeleccionada, asignaturaDeOtroSemestre, idAsignatura, setIdAsignatura, dias, alternarDia,
     horaInicio, setHoraInicio, horaFin, setHoraFin, repeticion, setRepeticion,
     fechaBase, setFechaBase, aula, setAula, nota, setNota, guardando, guardar,
   };

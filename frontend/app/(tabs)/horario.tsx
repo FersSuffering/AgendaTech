@@ -5,16 +5,18 @@
  */
 import { Text } from "@ui-kitten/components";
 import { useRouter } from "expo-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Animated, Dimensions, PanResponder, Pressable, SafeAreaView, ScrollView, StyleSheet, View,
+  Animated, Dimensions, PanResponder, Pressable, ScrollView, StyleSheet, View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Color } from "@/constants/theme";
 import { ALTO_HORA, type BloqueClase } from "@/models/horarioSemanal";
 import { formatearFecha, formatearHora, fechaATexto } from "@/utils/fechas";
 import { useHorarioViewModel } from "@/viewModels/clases/useHorarioViewModel";
 
-const ANCHO_HORAS = 58;
+/** Ancho de la columna de horas: lo justo para "12:00 PM", para dar más espacio a los bloques. */
+const ANCHO_HORAS = 48;
 const UMBRAL_DESLIZE = 60;
 
 /** Texto oscuro o claro según el fondo, para que el bloque se lea. */
@@ -33,6 +35,13 @@ export default function HorarioView() {
   const { cargando, semana, moverSemana, irAHoy, esSemanaActual } = useHorarioViewModel();
   const [ancho, setAncho] = useState(Dimensions.get("window").width);
   const desplazamiento = useRef(new Animated.Value(0)).current;
+
+  // Hora actual: se refresca cada minuto para mover la fila iluminada.
+  const [ahora, setAhora] = useState(() => new Date());
+  useEffect(() => {
+    const temporizador = setInterval(() => setAhora(new Date()), 60_000);
+    return () => clearInterval(temporizador);
+  }, []);
 
   // El PanResponder se crea una vez; lee siempre la versión más reciente de estos valores.
   const moverRef = useRef(moverSemana);
@@ -66,7 +75,13 @@ export default function HorarioView() {
   );
 
   const { dias, horaInicio, horaFin } = semana;
-  const hoy = fechaATexto(new Date());
+  const hoy = fechaATexto(ahora);
+  // La fila de la hora actual solo se ilumina al ver la semana actual y si cae dentro de la cuadrícula.
+  const horaActual = ahora.getHours();
+  const filaActual =
+    esSemanaActual && horaInicio !== null && horaFin !== null && horaActual >= horaInicio && horaActual < horaFin
+      ? horaActual - horaInicio
+      : null;
   // `horas` son las filas; las etiquetas incluyen además la hora final (donde termina la última clase).
   const horas: number[] = [];
   if (horaInicio !== null && horaFin !== null) {
@@ -80,15 +95,17 @@ export default function HorarioView() {
     router.push({ pathname: "/clases/crear", params: { id: String(b.clase.idClase), fecha } });
 
   return (
-    <SafeAreaView style={styles.contenedor} onLayout={(e) => setAncho(e.nativeEvent.layout.width)}>
+    <SafeAreaView
+      style={styles.contenedor}
+      edges={["top"]}
+      onLayout={(e) => setAncho(e.nativeEvent.layout.width)}
+    >
       <View style={styles.encabezado}>
         <Text category="h4" style={styles.titulo}>Horario</Text>
-        <Text style={styles.rango}>
-          Del {formatearFecha(fechaATexto(semana.lunes))} al {formatearFecha(fechaATexto(semana.domingo))}
-        </Text>
+
         {!esSemanaActual && (
           <Pressable onPress={irAHoy} accessibilityRole="button">
-            <Text style={styles.irAHoy}>Ir a esta semana</Text>
+            <Text style={styles.irAHoy}>Ir a semana actual</Text>
           </Pressable>
         )}
       </View>
@@ -122,11 +139,27 @@ export default function HorarioView() {
               <View style={{ flexDirection: "row", height: altoTotal }}>
                 <View style={{ width: ANCHO_HORAS }}>
                   {etiquetas.map((h, i) => (
-                    <Text key={h} style={[styles.etiquetaHora, { top: i * ALTO_HORA - 7 }]}>{etiquetaHora(h)}</Text>
+                    <Text
+                      key={h}
+                      numberOfLines={1}
+                      allowFontScaling={false}
+                      style={[
+                        styles.etiquetaHora,
+                        { top: i * ALTO_HORA - 7 },
+                        i === filaActual && styles.etiquetaHoraActual,
+                      ]}
+                    >
+                      {etiquetaHora(h)}
+                    </Text>
                   ))}
                 </View>
 
                 <View style={styles.columnas}>
+                  {/* Fila de la hora actual (como la columna del día actual). */}
+                  {filaActual !== null && (
+                    <View pointerEvents="none" style={[styles.filaHoy, { top: filaActual * ALTO_HORA, height: ALTO_HORA }]} />
+                  )}
+
                   {etiquetas.map((h, i) => (
                     <View key={h} style={[styles.lineaHora, { top: i * ALTO_HORA }]} />
                   ))}
@@ -180,11 +213,11 @@ export default function HorarioView() {
 
 const styles = StyleSheet.create({
   contenedor: { flex: 1, backgroundColor: Color.background },
-  encabezado: { paddingHorizontal: 24, paddingTop: 25, paddingBottom: 12 },
+  encabezado: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 24, paddingTop: 12, paddingBottom: 12 },
   titulo: { color: Color.text, fontWeight: "bold" },
   rango: { color: Color.secondaryText, fontSize: 14, marginTop: 6 },
   irAHoy: { color: Color.primary, fontSize: 13, fontWeight: "600", marginTop: 6 },
-  zonaDeslizable: { flex: 1, paddingHorizontal: 12 },
+  zonaDeslizable: { flex: 1, paddingLeft: 4, paddingRight: 8 },
   vacio: { flex: 1, alignItems: "center", paddingTop: 60, paddingHorizontal: 20 },
   textoVacio: { color: Color.secondaryText, fontSize: 15, textAlign: "center" },
   pista: { color: Color.secondaryText, fontSize: 13, textAlign: "center", marginTop: 8 },
@@ -193,13 +226,14 @@ const styles = StyleSheet.create({
   nombreDia: { color: Color.secondaryText, fontSize: 12, fontWeight: "600" },
   numeroDia: { color: Color.text, fontSize: 16, fontWeight: "bold", marginTop: 2 },
   textoHoy: { color: Color.primary },
-  // Espacio arriba y abajo para que no se corten las etiquetas de la primera y la última hora.
   cuadricula: { paddingTop: 16, paddingBottom: 40 },
-  etiquetaHora: { position: "absolute", left: 0, right: 0, color: Color.secondaryText, fontSize: 10, lineHeight: 14, textAlign: "right", paddingRight: 8 },
+  etiquetaHora: { position: "absolute", left: 0, right: 0, color: Color.secondaryText, fontSize: 10, lineHeight: 14, textAlign: "right", paddingRight: 4 },
+  etiquetaHoraActual: { color: Color.primary, fontWeight: "700" },
   columnas: { flex: 1, flexDirection: "row" },
   lineaHora: { position: "absolute", left: 0, right: 0, height: 1, backgroundColor: Color.border },
   columna: { flex: 1, borderLeftWidth: 1, borderLeftColor: Color.border },
   columnaHoy: { backgroundColor: Color.primaryLight + "66" },
+  filaHoy: { position: "absolute", left: 0, right: 0, backgroundColor: Color.primaryLight + "66" },
   bloque: { position: "absolute", borderRadius: 8, paddingHorizontal: 4, paddingVertical: 3, overflow: "hidden" },
   bloqueTitulo: { fontSize: 11, fontWeight: "700" },
   bloqueAula: { fontSize: 10, marginTop: 1, opacity: 0.9 },

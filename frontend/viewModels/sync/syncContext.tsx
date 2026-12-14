@@ -11,6 +11,7 @@
  * - alguna pantalla lo solicita tras un cambio local,
  * - han pasado 30 segundos y quedó algo sin sincronizar (reintento).
  */
+import { avisar } from "@/viewModels/comun/avisos";
 import * as Network from "expo-network";
 import { useRouter } from "expo-router";
 import React, {
@@ -21,7 +22,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Alert, AppState } from "react-native";
+import { AppState } from "react-native";
 import { contarOperacionesPendientes } from "@/models/repositories/colaSincronizacionRepository";
 import {
   sincronizarDatos,
@@ -62,7 +63,7 @@ const avisarCambiosRechazados = (rechazadas: OperacionRechazada[]) => {
     )
     .join("\n");
 
-  Alert.alert(
+  avisar(
     "Cambios no sincronizados",
     `Algunos cambios hechos sin conexión no pudieron guardarse en el servidor y se descartaron:\n${detalle}`,
   );
@@ -106,7 +107,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
     avisoSesionMostradoRef.current = true;
 
-    Alert.alert(
+    avisar(
       "Sesión expirada",
       "Inicia sesión de nuevo para sincronizar. Tus cambios se conservan en este dispositivo.",
       [
@@ -171,7 +172,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           !avisoErrorMostradoRef.current
         ) {
           avisoErrorMostradoRef.current = true;
-          Alert.alert(
+          avisar(
             "Cambios sin guardar en el servidor",
             `${resultado.pendientes} cambio(s) siguen sin guardarse en el servidor. Se conservan en este dispositivo y se reintentará automáticamente. Si persiste, revisa que el servidor esté actualizado.`,
           );

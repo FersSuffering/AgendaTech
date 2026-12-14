@@ -50,7 +50,7 @@ export default function FiltroEstados({ seleccionado, onSeleccionar }: Props) {
 
 const styles = StyleSheet.create({
   // Se extiende hasta los bordes de la pantalla para que el scroll no se corte.
-  scroll: { marginHorizontal: -24, flexGrow: 0, marginBottom: 18 },
+  scroll: { marginHorizontal: -24, flexGrow: 0 },
   fila: { paddingHorizontal: 24, gap: 10 },
   chip: {
     backgroundColor: Color.primaryLight, borderRadius: 16,

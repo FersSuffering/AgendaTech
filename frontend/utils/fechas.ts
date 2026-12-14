@@ -80,6 +80,28 @@ export const sumarMeses = (fecha: Date, meses: number): Date => {
 export const sumarDias = (fecha: Date, dias: number): Date =>
   new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate() + dias);
 
+const NOMBRES_DIA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+
+/**
+ * Etiqueta de un día para los listados: `Hoy, Domingo, 13/12/2026`,
+ * `Mañana, Lunes, 14/12/2026` y, para los demás, `Martes, 15/12/2026`.
+ *
+ * @param texto - Fecha `YYYY-MM-DD`.
+ * @param hoy - Fecha de hoy `YYYY-MM-DD`.
+ */
+export const etiquetaDia = (texto: string, hoy: string): string => {
+  const fecha = textoAFecha(texto);
+  if (!fecha) return texto;
+
+  const dia = `${NOMBRES_DIA[fecha.getDay()]}, ${formatearFecha(texto)}`;
+  if (texto === hoy) return `Hoy, ${dia}`;
+
+  const base = textoAFecha(hoy);
+  if (base && texto === fechaATexto(sumarDias(base, 1))) return `Mañana, ${dia}`;
+
+  return dia;
+};
+
 /**
  * Convierte un texto `YYYY-MM-DD` en `DD/MM/AAAA` para mostrarlo.
  *

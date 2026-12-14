@@ -28,6 +28,8 @@ export default function Campo({
         style={[styles.input, style]}
         textStyle={[styles.textoInput, textStyle]}
         placeholderTextColor={Color.secondaryText}
+        // Por defecto empieza con mayúscula; los campos de correo/contraseña lo anulan.
+        autoCapitalize="sentences"
         {...inputProps}
       />
     </>

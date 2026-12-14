@@ -1,20 +1,21 @@
 import { useState } from "react";
-import { Button, CheckBox, Icon, Input, Text } from "@ui-kitten/components";
+import AvisoHost from "@/components/avisoHost";
+import { Button, CheckBox, Input, Text } from "@ui-kitten/components";
 import DateTimePicker, { type DateTimePickerChangeEvent } from "@react-native-community/datetimepicker";
 import {
-  Modal, Platform, Pressable, ScrollView, StyleSheet, View,
+  KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { BackIcon } from "@/components/icons";
 import {
-  ChevronDownIcon, ClockIcon, FlagIcon, RepeatIcon,
-} from "@/components/iconosFormulario";
+  BackIcon, CheckIcon, ChevronDownIcon, ClockIcon, FlagIcon, PlusIcon, RepeatIcon, SaveIcon,
+} from "@/components/icons";
 import Campo from "@/components/campo";
 import CampoFecha from "@/components/campoFecha";
 import SelectorColor from "@/components/selectorColor";
 import { Color } from "@/constants/theme";
 import type { Prioridad, Repeticion } from "@/models/jerarquia";
+import { useScrollAlEnfocar } from "@/viewModels/comun/useScrollAlEnfocar";
 import { useRecordatoriosViewModel } from "@/viewModels/recordatorios/useRecordatoriosViewModel";
 
 const REPETICIONES: Repeticion[] = ["Nula", "Diaria", "Semanal", "Mensual", "Semestral", "Anual"];
@@ -26,8 +27,6 @@ const COLOR_PRIORIDAD: Record<Prioridad, string> = {
   Media: "#F2994A",
   Alta: "#EB5757",
 };
-
-const Icono = (nombre: string) => (props: any) => <Icon {...props} name={nombre} />;
 
 export default function CrearRecordatorioView() {
   const router = useRouter();
@@ -42,6 +41,8 @@ export default function CrearRecordatorioView() {
 
   const [menu, setMenu] = useState<"repeticion" | "prioridad" | null>(null);
   const [mostrarHora, setMostrarHora] = useState(false);
+
+  const { scrollRef, propsScroll, campo, enfoque } = useScrollAlEnfocar();
 
   const cerrar = () => setMenu(null);
   const seleccionarHora = (_evento: DateTimePickerChangeEvent, hora: Date) => {
@@ -62,11 +63,12 @@ export default function CrearRecordatorioView() {
         <Pressable onPress={() => router.back()} style={styles.botonRegresar} accessibilityRole="button">
           <BackIcon style={{ width: 25, height: 25 }} fill={Color.text} />
         </Pressable>
-        <Text category="h4" style={styles.titulo}>{editando ? "Editar recordatorio" : "Crear recordatorio"}</Text>
+        <Text category="h4" style={styles.titulo}>{editando ? "Editar Recordatorio" : "Crear Recordatorio"}</Text>
         <View style={styles.botonRegresar} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView style={styles.avoidante} behavior="padding">
+      <ScrollView ref={scrollRef} {...propsScroll} contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
         <Text style={styles.etiqueta}>Nombre</Text>
         <View style={styles.filaNombre}>
           <CheckBox
@@ -84,24 +86,29 @@ export default function CrearRecordatorioView() {
             placeholder="Nombre del recordatorio"
             placeholderTextColor={Color.secondaryText}
             maxLength={150}
+            autoCapitalize="sentences"
+            {...enfoque("nombre")}
             style={[styles.input, styles.inputNombre]}
             textStyle={styles.textoInput}
           />
         </View>
 
-        <Campo
-          label="Nota"
-          value={nota}
-          onChangeText={setNota}
-          placeholder="Agrega una descripción o nota (opcional)"
-          multiline
-          textStyle={styles.textoMultilinea}
-          style={[styles.input, styles.campoNota]}
-        />
+        <View {...campo("nota")}>
+          <Campo
+            label="Nota"
+            value={nota}
+            onChangeText={setNota}
+            placeholder="Agrega una descripción o nota (opcional)"
+            multiline
+            textStyle={styles.textoMultilinea}
+            style={[styles.input, styles.campoNota]}
+            {...enfoque("nota")}
+          />
+        </View>
 
         <CampoFecha label="Fecha" valor={fechaBase} onCambiar={setFechaBase} />
 
-        <Text style={styles.etiqueta}>Hora de vencimiento</Text>
+        <Text style={styles.etiqueta}>Hora de Vencimiento</Text>
         <Pressable style={styles.selectorPersonalizado} onPress={() => setMostrarHora(true)}>
           <ClockIcon fill={Color.primary} style={styles.iconoSelector} />
           <Text style={styles.valorSelector}>{formatoHora}</Text>
@@ -147,12 +154,13 @@ export default function CrearRecordatorioView() {
           size="giant"
           onPress={guardarYSalir}
           disabled={guardando}
-          accessoryLeft={Icono(editando ? "save-outline" : "plus-outline")}
+          accessoryLeft={editando ? SaveIcon : PlusIcon}
           style={styles.botonGuardar}
         >
-          {guardando ? "Guardando..." : editando ? "Guardar cambios" : "Crear recordatorio"}
+          {guardando ? "Guardando..." : editando ? "Guardar Cambios" : "Crear Recordatorio"}
         </Button>
       </View>
+      </KeyboardAvoidingView>
 
       <Modal visible={menu !== null} transparent animationType="fade" onRequestClose={cerrar}>
         <Pressable style={styles.fondoModal} onPress={cerrar}>
@@ -163,14 +171,14 @@ export default function CrearRecordatorioView() {
             {menu === "repeticion" && REPETICIONES.map((opcion) => (
               <Pressable key={opcion} style={styles.opcion} onPress={() => { setRepeticion(opcion); cerrar(); }}>
                 <Text style={styles.textoOpcion}>{opcion}</Text>
-                {repeticion === opcion && <Icon name="checkmark" fill={Color.primary} style={styles.checkIcono} />}
+                {repeticion === opcion && <CheckIcon fill={Color.primary} style={styles.checkIcono} />}
               </Pressable>
             ))}
             {menu === "prioridad" && PRIORIDADES.map((opcion) => (
               <Pressable key={opcion} style={styles.opcion} onPress={() => { setPrioridad(opcion); cerrar(); }}>
                 <FlagIcon fill={COLOR_PRIORIDAD[opcion]} style={styles.iconoOpcion} />
                 <Text style={[styles.textoOpcion, styles.textoOpcionIcono]}>{opcion}</Text>
-                {prioridad === opcion && <Icon name="checkmark" fill={Color.primary} style={styles.checkIcono} />}
+                {prioridad === opcion && <CheckIcon fill={Color.primary} style={styles.checkIcono} />}
               </Pressable>
             ))}
             <Button appearance="ghost" onPress={cerrar} style={styles.cerrarModal}>Cancelar</Button>
@@ -178,12 +186,14 @@ export default function CrearRecordatorioView() {
         </Pressable>
       </Modal>
       {dialogo}
+      <AvisoHost />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   contenedor: { flex: 1, backgroundColor: Color.white },
+  avoidante: { flex: 1 },
   encabezado: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 22, paddingTop: 12, paddingBottom: 20 },
   botonRegresar: { width: 40, height: 40, justifyContent: "center" },
   titulo: { flex: 1, textAlign: "center", color: Color.text, fontWeight: "bold" },

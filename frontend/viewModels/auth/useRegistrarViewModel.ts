@@ -4,9 +4,9 @@
  * Contiene el estado del formulario, las validaciones y la acción de
  * registrar. La vista solo consume lo que este hook devuelve.
  */
+import { avisar } from "@/viewModels/comun/avisos";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert } from "react-native";
 import { registrarUsuario } from "@/models/services/authService";
 import { obtenerMensajeError } from "@/utils/errores";
 import { esCorreoValido } from "@/utils/validaciones";
@@ -47,7 +47,7 @@ export function useRegistrarViewModel() {
       !password.trim() ||
       !confirmarPassword.trim()
     ) {
-      Alert.alert(
+      avisar(
         "Campos incompletos",
         "Completa todos los campos para continuar.",
       );
@@ -55,7 +55,7 @@ export function useRegistrarViewModel() {
     }
 
     if (!esCorreoValido(correo)) {
-      Alert.alert(
+      avisar(
         "Correo inválido",
         "Verifica que tu correo electrónico sea correcto.",
       );
@@ -63,7 +63,7 @@ export function useRegistrarViewModel() {
     }
 
     if (password.length < 8) {
-      Alert.alert(
+      avisar(
         "Contraseña débil",
         "La contraseña debe tener al menos 8 caracteres.",
       );
@@ -71,7 +71,7 @@ export function useRegistrarViewModel() {
     }
 
     if (password !== confirmarPassword) {
-      Alert.alert("Contraseñas diferentes", "Las contraseñas no coinciden.");
+      avisar("Contraseñas diferentes", "Las contraseñas no coinciden.");
       return;
     }
 
@@ -84,7 +84,7 @@ export function useRegistrarViewModel() {
         password,
       );
 
-      Alert.alert(
+      avisar(
         "¡Registro exitoso!",
         `Tu cuenta ha sido creada, ${respuesta.usuario.nombre}.`,
         [
@@ -100,7 +100,7 @@ export function useRegistrarViewModel() {
         "Ocurrió un error inesperado.",
       );
 
-      Alert.alert("Error al registrar", mensaje);
+      avisar("Error al registrar", mensaje);
     } finally {
       setCargando(false);
     }

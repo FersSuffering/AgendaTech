@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert } from "react-native";
+import { avisar } from "@/viewModels/comun/avisos";
 import type { Recordatorio, Repeticion, Prioridad } from "@/models/jerarquia";
 import {
   crearRecordatorioLocal,
-  editarDiaSemanaRecordatorioLocal,
   editarRecordatorioLocal,
   editarSerieRecordatorioLocal,
   listarRecordatoriosLocales,
@@ -12,12 +11,11 @@ import {
   type FilaRecordatorio,
   type NuevoRecordatorio,
 } from "@/models/repositories/recordatoriosRepository";
-import { diaDeFecha, nombreDiaPlural } from "@/models/clase";
 import { esRepetido } from "@/models/recurrencia";
 import { esFechaValida, fechaATexto, textoAFecha } from "@/utils/fechas";
 import { useAuth } from "@/viewModels/auth/authContext";
 import { useSync } from "@/viewModels/sync/syncContext";
-import { OPCION_DIA, OPCION_TODAS, preguntaEditar, useDialogoOpciones } from "@/viewModels/comun/useDialogoOpciones";
+import { OPCION_TODAS, preguntaEditar, useDialogoOpciones } from "@/viewModels/comun/useDialogoOpciones";
 
 const horaSQL = (fecha: Date) =>
   `${String(fecha.getHours()).padStart(2, "0")}:${String(fecha.getMinutes()).padStart(2, "0")}:00`;
@@ -65,7 +63,7 @@ export function useRecordatoriosViewModel(idRecordatorio?: number, fechaInstanci
     try {
       setRecordatorios(await listarRecordatoriosLocales(idUsuario));
     } catch (error: any) {
-      Alert.alert("Error", error.message || "No fue posible cargar los recordatorios.");
+      avisar("Error", error.message || "No fue posible cargar los recordatorios.");
     }
   }, [idUsuario]);
 
@@ -96,7 +94,7 @@ export function useRecordatoriosViewModel(idRecordatorio?: number, fechaInstanci
         setEstadoMarcado(esOtraInstancia ? false : r.estado === "Hecho");
         setArchivado(esOtraInstancia ? false : !!r.archivado);
       } catch (error: any) {
-        Alert.alert("Error", error?.message || "No fue posible cargar el recordatorio.");
+        avisar("Error", error?.message || "No fue posible cargar el recordatorio.");
       }
     })();
     return () => { activo = false; };
@@ -105,15 +103,15 @@ export function useRecordatoriosViewModel(idRecordatorio?: number, fechaInstanci
   const guardar = async () => {
     const nombreLimpio = nombre.trim();
     if (!nombreLimpio) {
-      Alert.alert("Aviso", "El nombre del recordatorio es obligatorio.");
+      avisar("Aviso", "El nombre del recordatorio es obligatorio.");
       return false;
     }
     if (nombreLimpio.length > 150) {
-      Alert.alert("Aviso", "El nombre no puede superar los 150 caracteres.");
+      avisar("Aviso", "El nombre no puede superar los 150 caracteres.");
       return false;
     }
     if (!esFechaValida(fechaBase)) {
-      Alert.alert("Aviso", "La fecha no es válida.");
+      avisar("Aviso", "La fecha no es válida.");
       return false;
     }
     if (idUsuario === undefined) return false;
@@ -130,15 +128,11 @@ export function useRecordatoriosViewModel(idRecordatorio?: number, fechaInstanci
     };
 
     // Una repetición pregunta si se edita una sola instancia o todas.
-    let alcance: "una" | "dia" | "todas" = "una";
+    let alcance: "una" | "todas" = "una";
     if (idRecordatorio !== undefined && original && esRepetido(original)) {
-      // Una repetición diaria permite editar solo un día de la semana (p. ej. todos los sábados).
-      const dia = original.repeticion === "Diaria"
-        ? nombreDiaPlural(diaDeFecha(fechaInstancia ?? original.fechaBase) ?? "")
-        : undefined;
-      const clave = await preguntar(preguntaEditar("recordatorio", nombreLimpio, dia));
+      const clave = await preguntar(preguntaEditar("recordatorio", nombreLimpio));
       if (clave === null) return false;
-      alcance = clave === OPCION_TODAS ? "todas" : clave === OPCION_DIA ? "dia" : "una";
+      alcance = clave === OPCION_TODAS ? "todas" : "una";
     }
 
     try {
@@ -149,8 +143,6 @@ export function useRecordatoriosViewModel(idRecordatorio?: number, fechaInstanci
           // Si no se movió la fecha de la instancia, la serie conserva su fecha base.
           const fechaSerie = fechaBase === instancia ? original.fechaBase : fechaBase;
           await editarSerieRecordatorioLocal(idUsuario, idRecordatorio, { ...datos, fechaBase: fechaSerie });
-        } else if (original && esRepetido(original) && alcance === "dia") {
-          await editarDiaSemanaRecordatorioLocal(idUsuario, idRecordatorio, instancia, datos);
         } else if (original && original.repeticion !== "Nula") {
           await separarEdicionRecordatorioLocal(idUsuario, idRecordatorio, instancia, { ...datos, repeticion: "Nula" });
         } else {
@@ -161,10 +153,10 @@ export function useRecordatoriosViewModel(idRecordatorio?: number, fechaInstanci
       }
       await cargar();
       sincronizar();
-      Alert.alert("Correcto", editando ? "El recordatorio se actualizó correctamente." : "El recordatorio se guardó correctamente.");
+      avisar("Correcto", editando ? "El recordatorio se actualizó correctamente." : "El recordatorio se guardó correctamente.");
       return true;
     } catch (error: any) {
-      Alert.alert("Error", error.message || "No fue posible guardar el recordatorio.");
+      avisar("Error", error.message || "No fue posible guardar el recordatorio.");
       return false;
     } finally {
       setGuardando(false);

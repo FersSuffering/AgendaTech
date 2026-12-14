@@ -4,9 +4,9 @@
  * visible. Se recarga al enfocar la pestaña y después de cada ciclo de
  * sincronización. La semana cambia con `moverSemana` (el gesto lo maneja la vista).
  */
+import { avisar } from "@/viewModels/comun/avisos";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert } from "react-native";
 import { armarSemana, inicioDeSemana } from "@/models/horarioSemanal";
 import { listarClasesLocales, type ClaseListada } from "@/models/repositories/clasesRepository";
 import { sumarDias } from "@/utils/fechas";
@@ -26,7 +26,7 @@ export function useHorarioViewModel() {
     try {
       setClases(await listarClasesLocales(idUsuario));
     } catch (error: any) {
-      Alert.alert("Error", error?.message || "No fue posible cargar las clases.");
+      avisar("Error", error?.message || "No fue posible cargar las clases.");
     } finally {
       setCargando(false);
     }

@@ -1,11 +1,19 @@
-import { TouchableOpacity, StyleSheet } from "react-native";
-import { Icon, InputProps } from "@ui-kitten/components";
+import { Platform, StyleSheet, TouchableOpacity } from "react-native";
+import { InputProps } from "@ui-kitten/components";
+import { EyeIcon } from "@/components/icons";
 import Campo from "./campo";
 
 interface CampoContrasenaProps extends InputProps {
   label: string;
   onToggleVisibility: () => void;
 }
+
+/**
+ * En Android, un `TextInput` con `secureTextEntry` usa por defecto una fuente
+ * monoespaciada, y el texto de ejemplo (placeholder) se ve con un interletrado
+ * muy amplio. Fijar la fuente explícitamente evita ese cambio.
+ */
+const FUENTE_CAMPO = Platform.OS === "android" ? { fontFamily: "sans-serif" } : null;
 
 /**
  * Campo de contraseña con botón (ojo) para mostrar u ocultar el texto.
@@ -17,16 +25,20 @@ export default function CampoContrasena({
   label,
   secureTextEntry,
   onToggleVisibility,
+  textStyle,
   ...inputProps
 }: CampoContrasenaProps) {
   return (
     <Campo
       label={label}
       secureTextEntry={secureTextEntry}
+      autoCapitalize="none"
+      autoCorrect={false}
+      textStyle={[FUENTE_CAMPO, styles.textoSinInterletrado, textStyle]}
       accessoryRight={() => (
         <TouchableOpacity onPress={onToggleVisibility}>
-          <Icon
-            name={secureTextEntry ? "eye-off" : "eye"}
+          <EyeIcon
+            selected={!secureTextEntry}
             fill="#8F9BB3"
             style={styles.icono}
           />
@@ -41,5 +53,8 @@ const styles = StyleSheet.create({
   icono: {
     width: 22,
     height: 22,
+  },
+  textoSinInterletrado: {
+    letterSpacing: 0,
   },
 });
