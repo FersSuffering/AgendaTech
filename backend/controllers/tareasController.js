@@ -48,6 +48,32 @@ const validarTarea = (cuerpo) => {
   };
 };
 
+/**
+ * Lee el `idAsignatura` opcional del cuerpo al editar (para cambiar de asignatura).
+ * @returns {Promise<{ error?: {status: number, mensaje: string}, idAsignatura: number|null }>}
+ */
+const resolverAsignaturaNueva = async (cuerpo, idUsuario) => {
+  const valor = cuerpo?.idAsignatura;
+  if (valor === undefined || valor === null) return { idAsignatura: null };
+
+  if (!esIdValido(valor)) {
+    return { error: { status: 400, mensaje: "El ID de la asignatura no es válido." }, idAsignatura: null };
+  }
+
+  const [filas] = await pool.execute(
+    `SELECT s.idAsignatura
+     FROM asignatura s
+     INNER JOIN semestre m ON m.idSemestre = s.idSemestre
+     INNER JOIN agenda a ON a.idAgenda = m.idAgenda
+     WHERE s.idAsignatura = ? AND a.idUsuario = ?`,
+    [valor, idUsuario],
+  );
+  if (!filas.length) {
+    return { error: { status: 404, mensaje: "Asignatura no encontrada." }, idAsignatura: null };
+  }
+  return { idAsignatura: Number(valor) };
+};
+
 /** ¿La tarea pertenece a una agenda del usuario? */
 const buscarTareaDelUsuario = async (idTarea, idUsuario) => {
   const [filas] = await pool.execute(
@@ -123,20 +149,24 @@ exports.editarTarea = async (req, res) => {
       return res.status(404).json({ mensaje: "Tarea no encontrada." });
     }
 
+    const nueva = await resolverAsignaturaNueva(req.body, req.usuario.idUsuario);
+    if (nueva.error) return res.status(nueva.error.status).json({ mensaje: nueva.error.mensaje });
+
     await pool.execute(
       `UPDATE tarea
-       SET nombre = ?, fechaVencimiento = ?, horaVencimiento = ?, prioridad = ?,
+       SET idAsignatura = COALESCE(?, idAsignatura),
+           nombre = ?, fechaVencimiento = ?, horaVencimiento = ?, prioridad = ?,
            estado = ?, archivado = ?, vencido = ?, nota = ?
        WHERE idTarea = ?`,
       [
-        datos.nombre, datos.fechaVencimiento, datos.horaVencimiento, datos.prioridad,
+        nueva.idAsignatura, datos.nombre, datos.fechaVencimiento, datos.horaVencimiento, datos.prioridad,
         datos.estado, datos.archivado ? 1 : 0, datos.vencido ? 1 : 0, datos.nota, idTarea,
       ],
     );
 
     return res.json({
       mensaje: "Tarea actualizada correctamente.",
-      tarea: { idTarea: Number(idTarea) },
+      tarea: { idTarea: Number(idTarea), idAsignatura: nueva.idAsignatura },
     });
   } catch (error) {
     console.error("Error editando tarea:", error);
@@ -167,3 +197,4 @@ exports.eliminarTarea = async (req, res) => {
 };
 
 exports.validarTarea = validarTarea;
+exports.resolverAsignaturaNueva = resolverAsignaturaNueva;

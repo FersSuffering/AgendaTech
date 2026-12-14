@@ -6,7 +6,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { BackIcon, DeleteIcon } from "@/components/icons";
+import { BackIcon, DeleteIcon, PlusIcon } from "@/components/icons";
 import { ChevronDownIcon, ClockIcon, RepeatIcon } from "@/components/iconosFormulario";
 import Campo from "@/components/campo";
 import CampoFecha from "@/components/campoFecha";
@@ -29,13 +29,13 @@ const aSQL = (fecha: Date) =>
  */
 export default function FormularioClase() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, fecha } = useLocalSearchParams<{ id?: string; fecha?: string }>();
   const idEdicion = id !== undefined && Number.isInteger(Number(id)) ? Number(id) : undefined;
   const {
-    editando, eliminar, asignaturas, idAsignatura, setIdAsignatura, dias, alternarDia,
+    editando, eliminar, dialogo, asignaturas, idAsignatura, setIdAsignatura, dias, alternarDia,
     horaInicio, setHoraInicio, horaFin, setHoraFin, repeticion, setRepeticion,
     fechaBase, setFechaBase, aula, setAula, nota, setNota, guardando, guardar,
-  } = useClaseViewModel(idEdicion);
+  } = useClaseViewModel(idEdicion, fecha);
 
   const asignatura = asignaturas.find((a) => a.idAsignatura === idAsignatura);
 
@@ -43,6 +43,17 @@ export default function FormularioClase() {
   const [selectorHora, setSelectorHora] = useState<"inicio" | "fin" | null>(null);
 
   const cerrar = () => setMenu(null);
+
+  /**
+   * Este formulario es un modal nativo: una pantalla abierta encima de él no puede
+   * mostrar sus propios modales (el botón "Crear Asignatura" no respondía). Por eso
+   * se cierra primero el formulario y luego se abre Asignaturas.
+   */
+  const irACrearAsignatura = () => {
+    cerrar();
+    router.back();
+    setTimeout(() => router.push("/asignaturas"), 400);
+  };
   const seleccionarHora = (_evento: DateTimePickerChangeEvent, hora: Date) => {
     if (selectorHora === "inicio") setHoraInicio(hora);
     else setHoraFin(hora);
@@ -80,15 +91,10 @@ export default function FormularioClase() {
 
       <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
         <Text style={styles.etiqueta}>Asignatura</Text>
-        <Pressable
-          style={[styles.selectorPersonalizado, editando && styles.selectorDeshabilitado]}
-          onPress={() => setMenu("asignatura")}
-          // La asignatura no cambia al editar.
-          disabled={editando}
-        >
+        <Pressable style={styles.selectorPersonalizado} onPress={() => setMenu("asignatura")}>
           <View style={[styles.puntoColor, { backgroundColor: asignatura?.color ?? Color.border }]} />
           <Text style={styles.valorSelector}>{asignatura?.nombre ?? "Sin asignatura"}</Text>
-          {!editando && <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />}
+          <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />
         </Pressable>
 
         <Text style={styles.etiqueta}>Días</Text>
@@ -99,11 +105,12 @@ export default function FormularioClase() {
               <Pressable
                 key={dia.valor}
                 accessibilityRole="button"
+                accessibilityLabel={dia.completo}
                 accessibilityState={{ selected: activo }}
                 onPress={() => alternarDia(dia.valor)}
                 style={[styles.chipDia, activo && styles.chipDiaActivo]}
               >
-                <Text style={[styles.textoDia, activo && styles.textoDiaActivo]}>{dia.etiqueta}</Text>
+                <Text style={[styles.textoDia, activo && styles.textoDiaActivo]}>{dia.completo.charAt(0)}</Text>
               </Pressable>
             );
           })}
@@ -189,8 +196,18 @@ export default function FormularioClase() {
             </Text>
             {menu === "asignatura" && asignaturas.length === 0 && (
               <Text style={styles.sinAsignaturas}>
-                Aún no tienes asignaturas. Crea una en Ajustes para poder agregar clases.
+                Aún no tienes asignaturas. Crea una para poder agregar clases.
               </Text>
+            )}
+            {menu === "asignatura" && (
+              <Pressable
+                style={styles.opcion}
+                accessibilityRole="button"
+                onPress={irACrearAsignatura}
+              >
+                <PlusIcon fill={Color.primary} style={styles.iconoOpcion} />
+                <Text style={[styles.textoOpcion, styles.textoOpcionIcono, styles.textoCrear]}>Crear asignatura</Text>
+              </Pressable>
             )}
             {menu === "asignatura" && asignaturas.map((opcion) => (
               <Pressable
@@ -215,6 +232,7 @@ export default function FormularioClase() {
           </Pressable>
         </Pressable>
       </Modal>
+      {dialogo}
     </SafeAreaView>
   );
 }
@@ -239,11 +257,12 @@ const styles = StyleSheet.create({
   iconoSelector: { width: 22, height: 22, marginRight: 13 },
   iconoFlecha: { width: 20, height: 20 },
   valorSelector: { flex: 1, color: Color.text, fontSize: 15 },
-  selectorDeshabilitado: { opacity: 0.6 },
+  textoCrear: { color: Color.primary, fontWeight: "600" },
   puntoColor: { width: 18, height: 18, borderRadius: 9, marginRight: 13 },
   sinAsignaturas: { color: Color.secondaryText, fontSize: 14, marginBottom: 8 },
-  filaDias: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 20 },
-  chipDia: { minWidth: 44, alignItems: "center", paddingVertical: 10, paddingHorizontal: 10, borderRadius: 14, backgroundColor: Color.primaryLight },
+  // Los 7 días en una sola fila, repartidos por todo el ancho.
+  filaDias: { flexDirection: "row", gap: 6, marginBottom: 20 },
+  chipDia: { flex: 1, alignItems: "center", paddingVertical: 12, borderRadius: 14, backgroundColor: Color.primaryLight },
   chipDiaActivo: { backgroundColor: Color.primary },
   textoDia: { color: Color.primary, fontSize: 14, fontWeight: "500" },
   textoDiaActivo: { color: Color.white, fontWeight: "bold" },

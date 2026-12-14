@@ -61,6 +61,8 @@ export interface Clase {
   fechaBase: string;
   aula: string | null;
   nota: string | null;
+  /** Fechas `YYYY-MM-DD` (separadas por coma) de la repetición que ya no se muestran. */
+  excepciones?: string | null;
 }
 
 /** Tarea de una asignatura. */
@@ -112,6 +114,8 @@ export interface Recordatorio {
   /** Sigue Pendiente después de su fecha y hora de vencimiento (lo registra la app). */
   vencido: boolean | number;
   nota: string | null;
+  /** Fechas `YYYY-MM-DD` (separadas por coma) de la repetición que ya no se muestran. */
+  excepciones?: string | null;
 }
 
 /** Respuesta de `GET /api/agendas/:idAgenda/completa`. */

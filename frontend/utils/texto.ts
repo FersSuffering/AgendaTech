@@ -20,13 +20,3 @@ export const normalizarNombre = (nombre: string): string =>
     .replace(/[̀-ͯ]/g, "")
     .trim()
     .toLowerCase();
-
-/**
- * Indica si dos nombres son el mismo según `normalizarNombre`.
- *
- * @param a - Primer nombre.
- * @param b - Segundo nombre.
- * @returns `true` si se consideran iguales.
- */
-export const nombresIguales = (a: string, b: string): boolean =>
-  normalizarNombre(a) === normalizarNombre(b);

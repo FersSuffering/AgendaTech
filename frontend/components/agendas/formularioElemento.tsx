@@ -6,7 +6,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { BackIcon } from "@/components/icons";
+import { BackIcon, PlusIcon } from "@/components/icons";
 import {
   ChevronDownIcon, ClockIcon, ExamIcon, FlagIcon,
 } from "@/components/iconosFormulario";
@@ -61,6 +61,17 @@ export default function FormularioElemento({ tipo }: Props) {
   const [mostrarHora, setMostrarHora] = useState(false);
 
   const cerrar = () => setMenu(null);
+
+  /**
+   * Este formulario es un modal nativo: una pantalla abierta encima de él no puede
+   * mostrar sus propios modales (el botón "Crear Asignatura" no respondía). Por eso
+   * se cierra primero el formulario y luego se abre Asignaturas.
+   */
+  const irACrearAsignatura = () => {
+    cerrar();
+    router.back();
+    setTimeout(() => router.push("/asignaturas"), 400);
+  };
   const seleccionarHora = (_evento: DateTimePickerChangeEvent, hora: Date) => {
     setHoraVencimiento(hora);
   };
@@ -143,15 +154,10 @@ export default function FormularioElemento({ tipo }: Props) {
         )}
 
         <Text style={styles.etiqueta}>Asignatura</Text>
-        <Pressable
-          style={[styles.selectorPersonalizado, editando && styles.selectorDeshabilitado]}
-          onPress={() => setMenu("asignatura")}
-          // La asignatura no cambia al editar.
-          disabled={editando}
-        >
+        <Pressable style={styles.selectorPersonalizado} onPress={() => setMenu("asignatura")}>
           <View style={[styles.puntoColor, { backgroundColor: asignatura?.color ?? Color.border }]} />
           <Text style={styles.valorSelector}>{asignatura?.nombre ?? "Sin asignatura"}</Text>
-          {!editando && <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />}
+          <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />
         </Pressable>
 
         {tipo === "Examen" && (
@@ -193,8 +199,18 @@ export default function FormularioElemento({ tipo }: Props) {
             </Text>
             {menu === "asignatura" && asignaturas.length === 0 && (
               <Text style={styles.sinAsignaturas}>
-                Aún no tienes asignaturas. Crea una en Ajustes para poder agregar tareas y exámenes.
+                Aún no tienes asignaturas. Crea una para poder agregar tareas y exámenes.
               </Text>
+            )}
+            {menu === "asignatura" && (
+              <Pressable
+                style={styles.opcion}
+                accessibilityRole="button"
+                onPress={irACrearAsignatura}
+              >
+                <PlusIcon fill={Color.primary} style={styles.iconoOpcion} />
+                <Text style={[styles.textoOpcion, styles.textoOpcionIcono, styles.textoCrear]}>Crear asignatura</Text>
+              </Pressable>
             )}
             {menu === "asignatura" && asignaturas.map((opcion) => (
               <Pressable
@@ -249,7 +265,7 @@ const styles = StyleSheet.create({
   iconoSelector: { width: 22, height: 22, marginRight: 13 },
   iconoFlecha: { width: 20, height: 20 },
   valorSelector: { flex: 1, color: Color.text, fontSize: 15 },
-  selectorDeshabilitado: { opacity: 0.6 },
+  textoCrear: { color: Color.primary, fontWeight: "600" },
   puntoColor: { width: 18, height: 18, borderRadius: 9, marginRight: 13 },
   sinAsignaturas: { color: Color.secondaryText, fontSize: 14, marginBottom: 8 },
   selectorHora: { backgroundColor: Color.inputBackground, borderRadius: 15, padding: 10, marginBottom: 18, alignItems: "center" },

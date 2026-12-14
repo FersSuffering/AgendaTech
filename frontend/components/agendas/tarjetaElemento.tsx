@@ -1,6 +1,6 @@
 import { CheckBox, Icon, Text } from "@ui-kitten/components";
 import { useRef } from "react";
-import { Alert, Animated, PanResponder, Pressable, StyleSheet, View } from "react-native";
+import { Animated, PanResponder, Pressable, StyleSheet, View } from "react-native";
 import {
   BellIcon, ClockIcon, ExamIcon, FlagIcon, RepeatIcon, TaskIcon,
 } from "@/components/iconosFormulario";
@@ -48,7 +48,8 @@ interface Props {
  * - checkbox: marca Hecho / Pendiente,
  * - toque: abre la edición,
  * - deslizar a la derecha: archiva (o desarchiva si ya estaba archivado),
- * - deslizar a la izquierda: elimina (pide confirmación).
+ * - deslizar a la izquierda: elimina (el ViewModel pide confirmación; si el elemento se repite,
+ *   pregunta si se elimina una sola instancia o todas).
  * Un elemento archivado conserva su estado real (Pendiente / Hecho) pero su
  * checkbox queda deshabilitado hasta que se desarchive.
  * El botón de cada acción solo aparece mientras se desliza.
@@ -88,19 +89,9 @@ export default function TarjetaElemento({
           // Alterna: archiva si no lo estaba, desarchiva si ya lo estaba.
           salir(500, () => archivar(r, !r.archivado));
         } else if (g.dx <= -UMBRAL) {
+          // La pregunta (cancelar / una instancia / todas) la hace el ViewModel.
           volver();
-          Alert.alert(
-            `Eliminar ${r.tipo.toLowerCase()}`,
-            `¿Eliminar "${r.nombre}"?`,
-            [
-              { text: "Cancelar", style: "cancel" },
-              {
-                text: "Eliminar",
-                style: "destructive",
-                onPress: () => salir(-500, () => eliminar(r)),
-              },
-            ],
-          );
+          eliminar(r);
         } else {
           volver();
         }
@@ -171,7 +162,9 @@ export default function TarjetaElemento({
                   fill={elemento.vencido ? Color.danger : Color.secondaryText}
                   style={styles.iconoMeta}
                 />
-                <Text style={styles.hora}>{formatoHora(elemento.hora)}</Text>
+                <Text style={[styles.hora, elemento.vencido && styles.horaVencida]}>
+                  {formatoHora(elemento.hora)}
+                </Text>
               </View>
               {!!elemento.repeticion && elemento.repeticion !== "Nula" && (
                 <View style={styles.dato}>
@@ -224,6 +217,8 @@ const styles = StyleSheet.create({
   nota: { color: Color.secondaryText, fontSize: 13 },
   meta: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12, marginTop: 2 },
   hora: { color: Color.secondaryText, fontSize: 13, fontWeight: "700" },
+  /** Vencido: la hora va en rojo y tachada. */
+  horaVencida: { color: Color.danger, textDecorationLine: "line-through" },
   dato: { flexDirection: "row", alignItems: "center", gap: 4 },
   iconoMeta: { width: 14, height: 14 },
   iconoTipo: { width: 24, height: 24 },

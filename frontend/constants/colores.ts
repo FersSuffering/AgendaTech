@@ -12,6 +12,3 @@ export const paletaColores = [
   { nombre: "Rosa", valor: "#EB6FA5" },
   { nombre: "Rojo", valor: "#EB5757" },
 ] as const;
-
-/** Color que se propone por defecto. */
-export const colorPorDefecto = paletaColores[0].valor;

@@ -26,7 +26,18 @@ export interface ElementoAgenda {
   repeticion?: Repeticion;
   /** Solo tareas y exámenes: nombre de la asignatura. */
   asignatura?: string;
+  /** Forma parte de una repetición: al eliminarlo se pregunta si es una instancia o todas. */
+  repetido?: boolean;
+  /**
+   * Instancia de una repetición que todavía no tiene registro propio: `id` es el
+   * de la serie y `fecha` la de la instancia. Marcarla o archivarla la separa.
+   */
+  virtual?: boolean;
 }
 
+/** Qué se elimina de un elemento repetido. */
+export type AlcanceEliminar = "una" | "dia" | "todas";
+
 /** Clave única para listas (el `id` solo es único dentro de cada tipo). */
-export const claveElemento = (e: Pick<ElementoAgenda, "tipo" | "id">) => `${e.tipo}-${e.id}`;
+export const claveElemento = (e: Pick<ElementoAgenda, "tipo" | "id" | "fecha" | "virtual">) =>
+  e.virtual ? `${e.tipo}-${e.id}-${e.fecha}` : `${e.tipo}-${e.id}`;

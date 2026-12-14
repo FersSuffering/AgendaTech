@@ -8,8 +8,8 @@
  * `asignaturasRepository`; después de cada cambio se solicita una
  * sincronización en segundo plano y, cuando termina, la lista se recarga sola.
  */
-import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { FormularioAsignatura } from "@/components/asignaturas/modalAsignatura";
 import {
@@ -43,6 +43,9 @@ const formularioVacio = (): FormularioAsignatura => ({
 
 export function useAsignaturasViewModel() {
   const router = useRouter();
+  // `?crear=1`: se llega desde el selector de asignatura de un formulario y el modal de crear se abre solo.
+  const { crear } = useLocalSearchParams<{ crear?: string }>();
+  const crearPendienteRef = useRef(crear === "1");
   const { usuario } = useAuth();
   const { sincronizar, version } = useSync();
 
@@ -133,6 +136,14 @@ export function useAsignaturasViewModel() {
     setFormulario(formularioVacio());
     setModalVisible(true);
   };
+
+  // Al llegar con `?crear=1`, abre el modal de crear una vez que se conoce el semestre activo.
+  useEffect(() => {
+    if (crearPendienteRef.current && semestre) {
+      crearPendienteRef.current = false;
+      abrirCrear();
+    }
+  }, [semestre]);
 
   /**
    * Abre el modal en modo "editar asignatura".

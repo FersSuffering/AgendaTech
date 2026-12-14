@@ -104,6 +104,15 @@ const iniciarServidor = async () => {
     try {
         await pool.query("SELECT 1");
 
+        // Bases creadas con una version anterior del esquema: crea las tablas
+        // (clase, tarea, examen, recordatorio) y columnas que falten.
+        try {
+            const agregadas = await require("./utils/asegurarEsquema")(pool);
+            if (agregadas.length) console.log("Cambios aplicados a la base de datos:", agregadas.join(", "));
+        } catch (error) {
+            console.error("No se pudo revisar el esquema de la base de datos:", error);
+        }
+
         const PORT = process.env.PORT || 3000;
 
         app.listen(PORT, "0.0.0.0", () => {

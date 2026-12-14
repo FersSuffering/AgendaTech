@@ -13,6 +13,8 @@ export interface DatosTareaServidor {
   archivado: boolean;
   vencido: boolean;
   nota: string | null;
+  /** Solo al editar: asignatura del SERVIDOR a la que pasa la tarea. */
+  idAsignatura?: number;
 }
 
 /** Crea una tarea dentro de una asignatura del servidor. */

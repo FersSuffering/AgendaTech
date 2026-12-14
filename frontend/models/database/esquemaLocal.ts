@@ -39,7 +39,7 @@
  */
 
 /** Versión actual del esquema; se guarda en `PRAGMA user_version`. */
-export const versionEsquemaActual = 5;
+export const versionEsquemaActual = 8;
 
 /** Días de la semana válidos para una clase (versión 2 del esquema; no editar). */
 const diasSemanaV2 = [
@@ -438,5 +438,31 @@ export const migraciones: Record<number, string> = {
       ADD COLUMN vencido INTEGER NOT NULL DEFAULT 0 CHECK (vencido IN (0, 1));
     ALTER TABLE recordatorio
       ADD COLUMN vencido INTEGER NOT NULL DEFAULT 0 CHECK (vencido IN (0, 1));
+  `,
+
+  /*
+   * Versión 6: repetición de recordatorios. `serie` identifica a los
+   * recordatorios de una misma repetición; `excepciones` guarda las fechas
+   * (YYYY-MM-DD separadas por coma) de esa repetición que ya no se muestran.
+   */
+  6: `
+    ALTER TABLE recordatorio ADD COLUMN serie TEXT;
+    ALTER TABLE recordatorio ADD COLUMN excepciones TEXT;
+  `,
+
+  /*
+   * Versión 7: repetición de clases, igual que en recordatorios: `excepciones`
+   * guarda las fechas (YYYY-MM-DD separadas por coma) que ya no se muestran.
+   */
+  7: `
+    ALTER TABLE clase ADD COLUMN excepciones TEXT;
+  `,
+
+  /*
+   * Versión 8: `serie` de recordatorios ya no se usa (cada instancia separada
+   * es un recordatorio independiente).
+   */
+  8: `
+    ALTER TABLE recordatorio DROP COLUMN serie;
   `,
 };

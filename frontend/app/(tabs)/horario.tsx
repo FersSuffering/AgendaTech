@@ -14,7 +14,7 @@ import { ALTO_HORA, type BloqueClase } from "@/models/horarioSemanal";
 import { formatearFecha, formatearHora, fechaATexto } from "@/utils/fechas";
 import { useHorarioViewModel } from "@/viewModels/clases/useHorarioViewModel";
 
-const ANCHO_HORAS = 46;
+const ANCHO_HORAS = 58;
 const UMBRAL_DESLIZE = 60;
 
 /** Texto oscuro o claro según el fondo, para que el bloque se lea. */
@@ -67,14 +67,17 @@ export default function HorarioView() {
 
   const { dias, horaInicio, horaFin } = semana;
   const hoy = fechaATexto(new Date());
+  // `horas` son las filas; las etiquetas incluyen además la hora final (donde termina la última clase).
   const horas: number[] = [];
   if (horaInicio !== null && horaFin !== null) {
     for (let h = horaInicio; h < horaFin; h++) horas.push(h);
   }
+  const etiquetas = horaFin !== null && horas.length > 0 ? [...horas, horaFin] : horas;
   const altoTotal = horas.length * ALTO_HORA;
 
-  const abrir = (b: BloqueClase) =>
-    router.push({ pathname: "/clases/crear", params: { id: String(b.clase.idClase) } });
+  // `fecha` = el día del bloque tocado: al editar una repetición se sabe qué instancia es.
+  const abrir = (b: BloqueClase, fecha: string) =>
+    router.push({ pathname: "/clases/crear", params: { id: String(b.clase.idClase), fecha } });
 
   return (
     <SafeAreaView style={styles.contenedor} onLayout={(e) => setAncho(e.nativeEvent.layout.width)}>
@@ -118,13 +121,13 @@ export default function HorarioView() {
             <ScrollView contentContainerStyle={styles.cuadricula} showsVerticalScrollIndicator={false}>
               <View style={{ flexDirection: "row", height: altoTotal }}>
                 <View style={{ width: ANCHO_HORAS }}>
-                  {horas.map((h) => (
-                    <Text key={h} style={[styles.etiquetaHora, { height: ALTO_HORA }]}>{etiquetaHora(h)}</Text>
+                  {etiquetas.map((h, i) => (
+                    <Text key={h} style={[styles.etiquetaHora, { top: i * ALTO_HORA - 7 }]}>{etiquetaHora(h)}</Text>
                   ))}
                 </View>
 
                 <View style={styles.columnas}>
-                  {horas.map((h, i) => (
+                  {etiquetas.map((h, i) => (
                     <View key={h} style={[styles.lineaHora, { top: i * ALTO_HORA }]} />
                   ))}
 
@@ -138,7 +141,7 @@ export default function HorarioView() {
                         return (
                           <Pressable
                             key={`${b.clase.idClase}-${d.texto}`}
-                            onPress={() => abrir(b)}
+                            onPress={() => abrir(b, d.texto)}
                             accessibilityRole="button"
                             accessibilityLabel={`${b.clase.asignatura}, ${formatearHora(b.clase.horaInicio)} a ${formatearHora(b.clase.horaFin)}`}
                             style={[
@@ -190,8 +193,9 @@ const styles = StyleSheet.create({
   nombreDia: { color: Color.secondaryText, fontSize: 12, fontWeight: "600" },
   numeroDia: { color: Color.text, fontSize: 16, fontWeight: "bold", marginTop: 2 },
   textoHoy: { color: Color.primary },
-  cuadricula: { paddingBottom: 30 },
-  etiquetaHora: { color: Color.secondaryText, fontSize: 10, textAlign: "right", paddingRight: 6, marginTop: -6 },
+  // Espacio arriba y abajo para que no se corten las etiquetas de la primera y la última hora.
+  cuadricula: { paddingTop: 16, paddingBottom: 40 },
+  etiquetaHora: { position: "absolute", left: 0, right: 0, color: Color.secondaryText, fontSize: 10, lineHeight: 14, textAlign: "right", paddingRight: 8 },
   columnas: { flex: 1, flexDirection: "row" },
   lineaHora: { position: "absolute", left: 0, right: 0, height: 1, backgroundColor: Color.border },
   columna: { flex: 1, borderLeftWidth: 1, borderLeftColor: Color.border },

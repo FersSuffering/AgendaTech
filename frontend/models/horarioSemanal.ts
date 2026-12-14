@@ -5,7 +5,8 @@
  * base y una repetición. Una fecha `d` es una ocurrencia si:
  *   1. `d` >= `fechaBase`, y
  *   2. el día de la semana de `d` está en `dias`, y
- *   3. la semana de `d` (lunes a domingo) es una "semana activa":
+ *   3. `d` <= el fin del semestre de la clase (`fechaFin`), y
+ *   4. la semana de `d` (lunes a domingo) es una "semana activa":
  *        - Nula:     solo la semana de `fechaBase`.
  *        - Diaria / Semanal: todas las semanas desde `fechaBase`.
  *        - Mensual / Semestral / Anual: la semana de `fechaBase` y la de cada
@@ -13,7 +14,8 @@
  */
 import { DIAS_SEMANA } from "@/models/clase";
 import type { ClaseListada } from "@/models/repositories/clasesRepository";
-import { fechaATexto, sumarMeses, textoAFecha } from "@/utils/fechas";
+import { leerExcepciones } from "@/models/recurrencia";
+import { fechaATexto, sumarDias, sumarMeses, textoAFecha } from "@/utils/fechas";
 
 const MESES_POR_REPETICION: Record<string, number> = { Mensual: 1, Semestral: 6, Anual: 12 };
 
@@ -24,8 +26,6 @@ export const ALTO_HORA = 56;
 export const inicioDeSemana = (fecha: Date): Date =>
   new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate() - ((fecha.getDay() + 6) % 7));
 
-export const sumarDias = (fecha: Date, dias: number): Date =>
-  new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate() + dias);
 
 /** Hora `HH:MM[:SS]` -> minutos desde medianoche. */
 export const aMinutos = (hora: string): number => {
@@ -63,12 +63,18 @@ const semanaActiva = (clase: Pick<ClaseListada, "repeticion" | "fechaBase">, lun
 
 /** ¿La clase ocurre en esa fecha? */
 export const ocurreEn = (
-  clase: Pick<ClaseListada, "dias" | "repeticion" | "fechaBase">,
+  clase: Pick<ClaseListada, "dias" | "repeticion" | "fechaBase"> & {
+    fechaFin?: string;
+    /** Fechas excluidas (una instancia eliminada o separada). */
+    excepciones?: string | null;
+  },
   fecha: Date,
 ): boolean => {
   const base = textoAFecha(clase.fechaBase);
   if (!base) return false;
   if (fechaATexto(fecha) < fechaATexto(base)) return false;
+  if (leerExcepciones(clase.excepciones).includes(fechaATexto(fecha))) return false;
+  if (clase.fechaFin && fechaATexto(fecha) > clase.fechaFin) return false;
 
   const dia = DIAS_SEMANA[(fecha.getDay() + 6) % 7].valor;
   if (!clase.dias.split(",").includes(dia)) return false;

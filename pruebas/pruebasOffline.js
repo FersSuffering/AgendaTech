@@ -207,6 +207,7 @@ function responderJerarquia(metodo, ruta, cuerpo, idUsuario) {
 const resp = (estado, cuerpo) => ({ ok: estado >= 200 && estado < 300, status: estado, json: async () => cuerpo, text: async () => JSON.stringify(cuerpo) });
 const respHtml = (estado) => ({ ok: estado >= 200 && estado < 300, status: estado, text: async () => "<html><body>Error</body></html>" });
 
+const fetchNativo = global.fetch;
 global.fetch = async (url, opciones = {}) => {
   if (servidor.modo === "offline") throw new TypeError("Network request failed");
   const metodo = opciones.method || "GET";
@@ -295,9 +296,9 @@ async function reiniciar() {
 const pruebas = [];
 const prueba = (nombre, fn) => pruebas.push({ nombre, fn });
 
-prueba("migración: user_version = 5 y tablas creadas", async () => {
+prueba("migración: user_version = 6 y tablas creadas", async () => {
   const db = await obtenerBaseDatos();
-  assert.equal((await db.getFirstAsync("PRAGMA user_version")).user_version, 5);
+  assert.equal((await db.getFirstAsync("PRAGMA user_version")).user_version, 6);
   const t = (await db.getAllAsync("SELECT name FROM sqlite_master WHERE type='table'")).map((x) => x.name);
   for (const n of ["agenda", "sesion", "colaSincronizacion", "semestre", "asignatura", "clase", "tarea", "examen", "recordatorio"]) assert.ok(t.includes(n), n);
 });
@@ -883,6 +884,84 @@ prueba("clases: crear sin conexión (días en orden de semana, color de su asign
   } finally { global.fetch = original; }
 });
 
+
+// ---------- Backend REAL (server.js + controladores) sobre el esquema de BD_AgendaTech.sql ----------
+// La app habla por HTTP con el backend de verdad; las filas se leen directamente de las tablas.
+let realPromesa = null;
+const servidorReal = () => realPromesa ??= require("./servidorReal.js").iniciar({
+  rutaBackend: path.join(__dirname, "../backend"), rutaSql: path.join(__dirname, "../database/BD_AgendaTech.sql"),
+});
+
+/** Conecta la app con el backend real durante `fn` y deja la BD del servidor limpia, con el usuario U. */
+const conBackendReal = async (fn) => {
+  const real = await servidorReal();
+  if (!real) { console.log("      (omitida: faltan las dependencias del backend; ejecuta `npm install` en backend/)"); return; }
+  real.db.exec("DELETE FROM usuario"); real.crearUsuario(U);
+  almacen.set("agendaToken", real.token(U));
+  const anterior = global.fetch;
+  global.fetch = (url, op = {}) => {
+    if (servidor.modo === "offline") throw new TypeError("Network request failed");
+    const respuesta = fetchNativo(String(url).replace(URL_BASE_API, real.url), op);
+    if (process.env.DEPURAR_HTTP) respuesta.then((x) => x.clone().text().then((t) => console.log("   HTTP", op.method || "GET", String(url).replace(URL_BASE_API, ""), x.status, t.slice(0, 160))));
+    return respuesta;
+  };
+  try { await fn(real); } finally { global.fetch = anterior; }
+};
+const filas = (real, sql, ...p) => real.db.prepare(sql).all(...p);
+
+prueba("backend real: tarea, examen, clase y recordatorio creados en la app quedan guardados en la BD (con vencido y archivado)", async () => {
+  await conBackendReal(async (real) => {
+    const tareas = require(path.join(BUILD, "models/repositories/tareasRepository.js"));
+    const ex = require(path.join(BUILD, "models/repositories/examenesRepository.js"));
+    const cl = require(path.join(BUILD, "models/repositories/clasesRepository.js"));
+    const venc = require(path.join(BUILD, "models/repositories/vencidosRepository.js"));
+
+    const agenda = await repo.crearAgendaLocal(U, "Escuela");
+    await repo.seleccionarAgendaLocal(U, agenda.idAgenda);
+    const s1 = (await sem.listarSemestresLocales(agenda.idAgenda))[0];
+    await asig.crearAsignaturaLocal(U, s1.idSemestre, { nombre: "Cálculo", color: "#E83E8C" });
+    let r = await sync();
+    assert.equal(r.estado, "sincronizado", "la primera sincronización: " + JSON.stringify(r));
+    assert.equal(filas(real, "SELECT * FROM asignatura").length, 1, "la asignatura llega a la BD");
+
+    const [a] = await tareas.listarAsignaturasElegibles(U);
+    const base = { idAsignatura: a.idAsignatura, nota: "n", prioridad: "Alta", estado: "Pendiente" };
+    const idT = await tareas.crearTareaLocal(U, { ...base, nombre: "Tarea 1", fechaVencimiento: "2020-01-02", horaVencimiento: "10:00:00" });
+    const idE = await ex.crearExamenLocal(U, { ...base, nombre: "Parcial", tipo: "Oral", fechaVencimiento: "2099-05-05", horaVencimiento: "09:00:00" });
+    const idC = await cl.crearClaseLocal(U, { idAsignatura: a.idAsignatura, dias: ["Martes", "Lunes"], horaInicio: "07:00:00", horaFin: "08:30:00", repeticion: "Semanal", fechaBase: s1.fechaInicio, aula: "A-1", nota: null });
+    await recs.crearRecordatorioLocal(U, { nombre: "Pagar", nota: null, color: "#4B75FF", fechaBase: "2099-01-01", horaVencimiento: "12:00:00", repeticion: "Nula", prioridad: "Nula", estado: "Pendiente" });
+    await tareas.cambiarArchivadoTareaLocal(U, idT, true);
+
+    r = await sync();
+    assert.equal(r.estado, "sincronizado"); assert.equal(r.pendientes, 0); assert.equal(r.rechazadas.length, 0);
+
+    const t = filas(real, "SELECT * FROM tarea"); assert.equal(t.length, 1, "la tarea llega a la BD");
+    assert.equal(t[0].nombre, "Tarea 1"); assert.equal(t[0].archivado, 1, "archivado"); assert.equal(t[0].prioridad, "Alta");
+    const e = filas(real, "SELECT * FROM examen"); assert.equal(e.length, 1, "el examen llega a la BD"); assert.equal(e[0].tipo, "Oral");
+    const c = filas(real, "SELECT * FROM clase"); assert.equal(c.length, 1, "la clase llega a la BD"); assert.equal(c[0].dias, "Lunes,Martes");
+    assert.equal(filas(real, "SELECT * FROM recordatorio").length, 1, "el recordatorio llega a la BD");
+
+    // La tarea se creó ya vencida (2020): el servidor guarda ese valor desde el POST.
+    assert.equal(t[0].vencido, 1, "vencido = 1 en la BD al crear");
+    assert.equal(filas(real, "SELECT vencido FROM examen")[0].vencido, 0, "el examen de 2099 no está vencido");
+
+    // Pasa el tiempo: el examen y el recordatorio vencen en el dispositivo y el servidor guarda el mismo valor.
+    assert.equal(await venc.refrescarVencidos(U, "2100-01-01 00:00:00"), 2);
+    r = await sync(); assert.equal(r.estado, "sincronizado"); assert.equal(r.pendientes, 0);
+    assert.equal(filas(real, "SELECT vencido FROM examen")[0].vencido, 1, "vencido = 1 en la BD tras vencer");
+    assert.equal(filas(real, "SELECT vencido FROM recordatorio")[0].vencido, 1);
+    assert.equal((await ex.listarExamenesLocales(U))[0].vencido, 1, "tras la descarga sigue vencido");
+    assert.equal((await tareas.listarTareasLocales(U))[0].vencido, 1);
+
+    // Edición y eliminación también llegan a la BD.
+    await cl.editarClaseLocal(U, idC, { idAsignatura: a.idAsignatura, dias: ["Viernes"], horaInicio: "09:00:00", horaFin: "10:00:00", repeticion: "Semanal", fechaBase: s1.fechaInicio, aula: "B-2", nota: null });
+    await ex.eliminarExamenLocal(U, idE);
+    r = await sync(); assert.equal(r.estado, "sincronizado");
+    assert.equal(filas(real, "SELECT dias, aula FROM clase")[0].aula, "B-2");
+    assert.equal(filas(real, "SELECT * FROM examen").length, 0, "el examen se borra en la BD");
+  });
+});
+
 prueba("clases: editar y eliminar sincronizan con PUT/DELETE; con la creación pendiente no se duplican operaciones; un rechazo restaura", async () => {
   const a = servidor.sembrar(U, "A", 1);
   const asigS = servidor.sembrarAsignatura(servidor.semestreDe(a.idAgenda).idSemestre, "Historia", { color: "#F2994A" });
@@ -1004,6 +1083,100 @@ prueba("horario semanal: reglas de repetición, solo días con clases, rango de 
   assert.equal(por(3).columnas, 1, "3 empieza cuando termina 2: ocupa todo el ancho");
   assert.equal(h.armarSemana(clases, d("2026-11-23")).dias.length, 0, "antes de fechaBase no hay clases");
   assert.equal(h.armarSemana(clases, d("2026-11-23")).horaInicio, null);
+});
+
+prueba("recurrencia: diaria, semanal, mensual, anual, excepciones y límite del semestre", async () => {
+  const r = require(path.join(BUILD, "models/recurrencia.js"));
+  const diaria = { repeticion: "Diaria", fechaBase: "2026-12-10" };
+  assert.deepEqual(r.fechasDeSerie(diaria, "2026-12-13"), ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"], "todos los días");
+  assert.deepEqual(r.fechasDeSerie({ repeticion: "Semanal", fechaBase: "2026-12-07" }, "2027-01-05"), ["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28", "2027-01-04"], "todos los lunes");
+  assert.deepEqual(r.fechasDeSerie({ repeticion: "Nula", fechaBase: "2026-12-07" }, "2030-01-01"), ["2026-12-07"]);
+  assert.deepEqual(r.fechasDeSerie({ repeticion: "Mensual", fechaBase: "2026-01-31" }, "2026-04-30"), ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"], "el último día si el mes es corto");
+  assert.deepEqual(r.fechasDeSerie({ repeticion: "Semestral", fechaBase: "2026-03-01" }, "2027-09-01"), ["2026-03-01", "2026-09-01", "2027-03-01", "2027-09-01"]);
+  assert.deepEqual(r.fechasDeSerie({ repeticion: "Anual", fechaBase: "2026-03-01" }, "2028-03-01"), ["2026-03-01", "2027-03-01", "2028-03-01"]);
+  assert.deepEqual(r.fechasDeSerie(diaria, "2026-12-01"), ["2026-12-10"], "si el límite es anterior, solo la fecha base");
+  assert.deepEqual(r.fechasDeSerie({ ...diaria, excepciones: "2026-12-11,2026-12-10" }, "2026-12-12"), ["2026-12-12"], "las excepciones no se muestran (incluida la fecha base)");
+  assert.equal(r.fechasDeSerie(diaria, "2100-01-01").length <= r.maxInstancias, true, "tope de instancias");
+  assert.equal(r.agregarExcepcion("2026-12-11", "2026-12-09"), "2026-12-09,2026-12-11");
+  assert.equal(r.agregarExcepcion(null, "2026-12-09"), "2026-12-09");
+  assert.equal(r.esRepetido({ repeticion: "Nula", serie: null }), false); assert.equal(r.esRepetido({ repeticion: "Nula", serie: "x" }), true); assert.equal(r.esRepetido({ repeticion: "Diaria" }), true);
+});
+
+prueba("recordatorios repetidos: una instancia se separa al marcarla, se excluye o se eliminan todas; todo llega a la BD real", async () => {
+  await conBackendReal(async (real) => {
+    const agenda = await repo.crearAgendaLocal(U, "Casa");
+    await repo.seleccionarAgendaLocal(U, agenda.idAgenda);
+    const limite = await recs.obtenerLimiteRepeticion(U);
+    assert.ok(limite, "hay límite: el fin del semestre activo");
+
+    const id = await recs.crearRecordatorioLocal(U, { nombre: "Tomar agua", nota: null, color: "#4B75FF", fechaBase: "2099-03-02", horaVencimiento: "08:00:00", repeticion: "Semanal", prioridad: "Nula", estado: "Pendiente" });
+    let [fila] = await recs.listarRecordatoriosLocales(U);
+    assert.ok(fila.serie, "una repetición recibe su serie"); assert.equal(fila.excepciones, null);
+    assert.equal((await recs.listarRecordatoriosLocales(U)).length, 1, "un solo registro; las instancias se calculan");
+
+    // Marcar Hecho la instancia del 9/mar: se separa como registro propio y se excluye de la serie.
+    const idSep = await recs.separarInstanciaRecordatorioLocal(U, id, "2099-03-09", { estado: "Hecho" });
+    // Eliminar una sola instancia (16/mar) y la de la fecha base.
+    await recs.excluirInstanciaRecordatorioLocal(U, id, "2099-03-16");
+    let lista = await recs.listarRecordatoriosLocales(U);
+    assert.equal(lista.length, 2);
+    const serie = lista.find((x) => x.idRecordatorio === id), sep = lista.find((x) => x.idRecordatorio === idSep);
+    assert.equal(serie.excepciones, "2099-03-09,2099-03-16");
+    assert.equal(sep.repeticion, "Nula"); assert.equal(sep.estado, "Hecho"); assert.equal(sep.fechaBase, "2099-03-09"); assert.equal(sep.serie, serie.serie);
+
+    let r = await sync(); assert.equal(r.estado, "sincronizado"); assert.equal(r.pendientes, 0); assert.equal(r.rechazadas.length, 0);
+    let bd = filas(real, "SELECT * FROM recordatorio ORDER BY idRecordatorio");
+    assert.equal(bd.length, 2, "serie e instancia separada llegan a la BD");
+    assert.equal(bd[0].repeticion, "Semanal"); assert.equal(bd[0].excepciones, "2099-03-09,2099-03-16"); assert.equal(bd[0].serie, serie.serie);
+    assert.equal(bd[1].estado, "Hecho"); assert.equal(bd[1].serie, serie.serie);
+    lista = await recs.listarRecordatoriosLocales(U);
+    assert.equal(lista.find((x) => x.idRecordatorio === id).excepciones, "2099-03-09,2099-03-16", "la descarga conserva las excepciones");
+
+    // Eliminar todas las instancias: borra la serie y la separada, aquí y en la BD.
+    await recs.eliminarSerieRecordatorioLocal(U, idSep);
+    r = await sync(); assert.equal(r.estado, "sincronizado"); assert.equal(r.pendientes, 0);
+    assert.equal((await recs.listarRecordatoriosLocales(U)).length, 0);
+    assert.equal(filas(real, "SELECT * FROM recordatorio").length, 0, "la BD queda sin instancias");
+  });
+});
+
+prueba("clases: no pueden empezar después del fin de su semestre (app y backend) y no se muestran más allá de él", async () => {
+  await conBackendReal(async (real) => {
+    const tareas = require(path.join(BUILD, "models/repositories/tareasRepository.js"));
+    const cl = require(path.join(BUILD, "models/repositories/clasesRepository.js"));
+    const h = require(path.join(BUILD, "models/horarioSemanal.js"));
+    const f = require(path.join(BUILD, "utils/fechas.js"));
+    const agenda = await repo.crearAgendaLocal(U, "Escuela");
+    await repo.seleccionarAgendaLocal(U, agenda.idAgenda);
+    const s1 = (await sem.listarSemestresLocales(agenda.idAgenda))[0];
+    await asig.crearAsignaturaLocal(U, s1.idSemestre, { nombre: "Física", color: "#27AE60" });
+    await sync();
+    const [a] = await tareas.listarAsignaturasElegibles(U);
+    const dia = (t, n) => f.fechaATexto(f.sumarDias(f.textoAFecha(t), n));
+    const base = { idAsignatura: a.idAsignatura, dias: ["Lunes"], horaInicio: "07:00:00", horaFin: "08:00:00", repeticion: "Semanal", aula: null, nota: null };
+
+    await assert.rejects(cl.crearClaseLocal(U, { ...base, fechaBase: dia(s1.fechaFin, 1) }), /antes de que termine su semestre/);
+    assert.equal(await cola.contarOperacionesPendientes(U), 0);
+    const id = await cl.crearClaseLocal(U, { ...base, fechaBase: s1.fechaFin });   // el último día sí vale
+    await assert.rejects(cl.editarClaseLocal(U, id, { ...base, fechaBase: dia(s1.fechaFin, 1) }), /antes de que termine su semestre/);
+    await cl.eliminarClaseLocal(U, id);
+
+    // El backend también lo rechaza (POST y PUT).
+    const llamar = async (ruta, metodo, cuerpo) => { const x = await fetchNativo(real.url + "/api" + ruta, { method: metodo, headers: { Authorization: `Bearer ${real.token(U)}`, "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }); return [x.status, await x.json()]; };
+    const idAsigSrv = filas(real, "SELECT idAsignatura FROM asignatura")[0].idAsignatura;
+    const cuerpo = { dias: "Lunes", horaInicio: "07:00:00", horaFin: "08:00:00", repeticion: "Semanal", fechaBase: dia(s1.fechaFin, 1) };
+    const [st, m] = await llamar(`/asignaturas/${idAsigSrv}/clases`, "POST", cuerpo);
+    assert.equal(st, 400); assert.match(m.mensaje, /termine su semestre/);
+    const [st2] = await llamar(`/asignaturas/${idAsigSrv}/clases`, "POST", { ...cuerpo, fechaBase: s1.fechaFin }); assert.equal(st2, 201);
+    const idClaseSrv = filas(real, "SELECT idClase FROM clase")[0].idClase;
+    assert.equal((await llamar(`/clases/${idClaseSrv}`, "PUT", cuerpo))[0], 400);
+
+    // En la cuadrícula: ninguna fecha posterior al fin del semestre.
+    const clase = { idClase: 1, idAsignatura: 1, dias: "Lunes,Martes,Miercoles,Jueves,Viernes,Sabado,Domingo", horaInicio: "07:00:00", horaFin: "08:00:00", repeticion: "Semanal", fechaBase: s1.fechaInicio, aula: null, nota: null, asignatura: "X", color: "#000000", fechaFin: s1.fechaFin };
+    assert.equal(h.ocurreEn(clase, f.textoAFecha(s1.fechaFin)), true, "el último día sí");
+    assert.equal(h.ocurreEn(clase, f.textoAFecha(dia(s1.fechaFin, 1))), false, "el día siguiente no");
+    assert.equal(h.armarSemana([clase], h.inicioDeSemana(f.textoAFecha(dia(s1.fechaFin, 14)))).dias.length, 0, "semanas posteriores vacías");
+  });
 });
 
 prueba("vencimiento: solo vence al llegar la fecha y hora (no por la hora del día anterior ni antes de la hora)", async () => {

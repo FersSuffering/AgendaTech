@@ -5,9 +5,12 @@ import { Color } from "@/constants/theme";
 /** Opciones del filtro de la agenda: "Todos", un estado, "Vencido" o "Archivado". */
 export type FiltroAgenda = "Todos" | "Pendiente" | "Hecho" | "Vencido" | "Archivado";
 
+/** Filtro con el que se abre la agenda. */
+export const FILTRO_POR_DEFECTO: FiltroAgenda = "Pendiente";
+
 export const OPCIONES_FILTRO: { valor: FiltroAgenda; etiqueta: string }[] = [
-  { valor: "Todos", etiqueta: "Todos" },
   { valor: "Pendiente", etiqueta: "Pendientes" },
+  { valor: "Todos", etiqueta: "Todos" },
   { valor: "Hecho", etiqueta: "Hechos" },
   { valor: "Vencido", etiqueta: "Vencidos" },
   { valor: "Archivado", etiqueta: "Archivados" },

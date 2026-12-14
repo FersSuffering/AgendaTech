@@ -136,7 +136,7 @@ const obtenerDelUsuario = async (db: BaseDatos, idUsuario: number, idExamen: num
 };
 
 /**
- * Cambia los datos de un examen y la encola. La asignatura no cambia.
+ * Cambia los datos de un examen (incluida su asignatura) y lo encola.
  * Si aún no se creó en el servidor, la creación pendiente leerá los datos
  * nuevos al enviarse, así que no se agrega otra operación.
  */
@@ -150,14 +150,15 @@ export const editarExamenLocal = (
 
     await db.withTransactionAsync(async () => {
       await obtenerDelUsuario(db, idUsuario, idExamen);
+      await verificarAsignatura(db, idUsuario, datos.idAsignatura);
 
       await db.runAsync(
         `UPDATE examen
-         SET nombre = ?, tipo = COALESCE(?, tipo), fechaVencimiento = ?, horaVencimiento = ?, prioridad = ?,
+         SET idAsignatura = ?, nombre = ?, tipo = COALESCE(?, tipo), fechaVencimiento = ?, horaVencimiento = ?, prioridad = ?,
              estado = ?, archivado = COALESCE(?, archivado), vencido = ?, nota = ?
          WHERE idExamen = ?`,
         [
-          datos.nombre, datos.tipo ?? null, datos.fechaVencimiento, datos.horaVencimiento, datos.prioridad,
+          datos.idAsignatura, datos.nombre, datos.tipo ?? null, datos.fechaVencimiento, datos.horaVencimiento, datos.prioridad,
           datos.estado, datos.archivado === undefined ? null : datos.archivado ? 1 : 0,
           calcularVencido(datos.estado, datos.fechaVencimiento, datos.horaVencimiento),
           datos.nota, idExamen,

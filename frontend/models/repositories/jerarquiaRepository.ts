@@ -83,6 +83,7 @@ const esquemaClase: EsquemaTabla<Clase> = {
     "fechaBase",
     "aula",
     "nota",
+    "excepciones",
   ],
   nombreUnico: false,
   valores: (f) => [
@@ -93,6 +94,7 @@ const esquemaClase: EsquemaTabla<Clase> = {
     f.fechaBase,
     f.aula,
     f.nota,
+    f.excepciones ?? null,
   ],
 };
 
@@ -169,6 +171,7 @@ const esquemaRecordatorio: EsquemaTabla<Recordatorio> = {
     "archivado",
     "vencido",
     "nota",
+    "excepciones",
   ],
   nombreUnico: false,
   conservarSiFalta: { archivado: 0, vencido: 0 },
@@ -183,6 +186,7 @@ const esquemaRecordatorio: EsquemaTabla<Recordatorio> = {
     f.archivado === undefined ? undefined : aEntero(f.archivado),
     f.vencido === undefined ? undefined : aEntero(f.vencido),
     f.nota,
+    f.excepciones ?? null,
   ],
 };
 

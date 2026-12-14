@@ -13,7 +13,7 @@ import { useAgendaTabViewModel } from "@/viewModels/agendas/useAgendaTabViewMode
 
 export default function AgendaView() {
   const {
-    grupos, total, visibles, filtro, setFiltro, cargando, hoy, cambiarEstado, cambiarArchivado, eliminar, editar,
+    grupos, total, visibles, filtro, setFiltro, cargando, hoy, cambiarEstado, cambiarArchivado, eliminar, editar, dialogo,
   } = useAgendaTabViewModel();
 
   return (
@@ -51,6 +51,7 @@ export default function AgendaView() {
           </View>
         ))}
       </ScrollView>
+      {dialogo}
     </SafeAreaView>
   );
 }

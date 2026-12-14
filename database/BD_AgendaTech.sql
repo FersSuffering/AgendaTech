@@ -144,6 +144,9 @@ create table if not exists clase (
     fechaBase date not null default (current_date),
     aula varchar(50) null,
     nota text null,
+    -- excepciones = fechas (YYYY-MM-DD, separadas por coma) de la repeticion
+    -- que ya no se muestran (se elimino o se separo una sola instancia).
+    excepciones text null,
 
     foreign key (idAsignatura) references asignatura(idAsignatura)
         on delete cascade on update cascade,
@@ -208,6 +211,9 @@ create table if not exists recordatorio (
     archivado boolean not null default false,
     vencido boolean not null default false,
     nota text null,
+    -- excepciones = fechas (YYYY-MM-DD, separadas por coma) de la repeticion
+    -- que ya no se muestran (se elimino o se separo una sola instancia).
+    excepciones text null,
 
     foreign key (idAgenda) references agenda(idAgenda)
         on delete cascade on update cascade,

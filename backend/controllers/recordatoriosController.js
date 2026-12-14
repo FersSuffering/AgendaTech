@@ -1,8 +1,10 @@
 const pool = require("../config/database");
+const { esFechaValida } = require("../utils/validaciones");
 
 const REPETICIONES = ["Nula", "Diaria", "Semanal", "Mensual", "Semestral", "Anual"];
 const PRIORIDADES = ["Alta", "Media", "Baja", "Nula"];
 const ESTADOS = ["Pendiente", "Hecho"];
+const MAX_EXCEPCIONES = 500;
 
 const esIdValido = (id) => Number.isInteger(Number(id)) && Number(id) > 0;
 
@@ -14,6 +16,7 @@ const validarRecordatorio = (cuerpo) => {
   const {
     nombre, color, repeticion = "Nula", fechaBase,
     horaVencimiento = "23:59:00", prioridad = "Nula", estado = "Pendiente", archivado = false, vencido = false, nota = null,
+    excepciones = null,
   } = cuerpo ?? {};
 
   if (typeof nombre !== "string" || !nombre.trim() || nombre.trim().length > 150) {
@@ -38,8 +41,19 @@ const validarRecordatorio = (cuerpo) => {
     return { error: "La nota no es válida." };
   }
 
+  // excepciones: fechas (YYYY-MM-DD) de la repetición que ya no se muestran y días de
+  // la semana excluidos (`dia:1` lunes ... `dia:7` domingo).
+  let fechasExcepcion = [];
+  if (excepciones !== null && excepciones !== "") {
+    fechasExcepcion = typeof excepciones === "string" ? excepciones.split(",") : null;
+    if (!fechasExcepcion || fechasExcepcion.some((f) => !esFechaValida(f) && !/^dia:[1-7]$/.test(f)) || fechasExcepcion.length > MAX_EXCEPCIONES) {
+      return { error: "Las fechas excluidas no son válidas." };
+    }
+  }
+
   return {
     datos: {
+      excepciones: fechasExcepcion.length ? [...new Set(fechasExcepcion)].sort().join(",") : null,
       nombre: nombre.trim(),
       color,
       repeticion,
@@ -85,11 +99,13 @@ exports.editarRecordatorio = async (req, res) => {
     await pool.execute(
       `UPDATE recordatorio
        SET nombre = ?, color = ?, repeticion = ?, fechaBase = ?,
-           horaVencimiento = ?, prioridad = ?, estado = ?, archivado = ?, vencido = ?, nota = ?
+           horaVencimiento = ?, prioridad = ?, estado = ?, archivado = ?, vencido = ?, nota = ?,
+           excepciones = ?
        WHERE idRecordatorio = ?`,
       [
         datos.nombre, datos.color, datos.repeticion, datos.fechaBase,
         datos.horaVencimiento, datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.vencido ? 1 : 0, datos.nota,
+        datos.excepciones,
         idRecordatorio,
       ],
     );

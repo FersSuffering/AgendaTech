@@ -31,14 +31,14 @@ const Icono = (nombre: string) => (props: any) => <Icon {...props} name={nombre}
 
 export default function CrearRecordatorioView() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, fecha } = useLocalSearchParams<{ id?: string; fecha?: string }>();
   const idEdicion = id !== undefined && Number.isInteger(Number(id)) ? Number(id) : undefined;
   const {
     nombre, setNombre, nota, setNota, fechaBase, setFechaBase,
     horaVencimiento, setHoraVencimiento, repeticion, setRepeticion,
     color, setColor, prioridad, setPrioridad, estadoMarcado,
-    setEstadoMarcado, archivado, guardando, guardar, editando,
-  } = useRecordatoriosViewModel(idEdicion);
+    setEstadoMarcado, archivado, guardando, guardar, editando, dialogo,
+  } = useRecordatoriosViewModel(idEdicion, fecha);
 
   const [menu, setMenu] = useState<"repeticion" | "prioridad" | null>(null);
   const [mostrarHora, setMostrarHora] = useState(false);
@@ -177,6 +177,7 @@ export default function CrearRecordatorioView() {
           </Pressable>
         </Pressable>
       </Modal>
+      {dialogo}
     </SafeAreaView>
   );
 }

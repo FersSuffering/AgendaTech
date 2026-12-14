@@ -13,6 +13,9 @@ export interface DatosClaseServidor {
   fechaBase: string;
   aula: string | null;
   nota: string | null;
+  excepciones?: string | null;
+  /** Solo al editar: asignatura del SERVIDOR a la que pasa la clase. */
+  idAsignatura?: number;
 }
 
 /** Crea una clase dentro de una asignatura del servidor. */

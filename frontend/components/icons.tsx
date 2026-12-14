@@ -7,10 +7,9 @@
 import { Icon, type IconProps } from "@ui-kitten/components";
 import { Color } from "@/constants/theme";
 
-/** Props de los iconos que pueden mostrarse seleccionados o con visibilidad. */
+/** Props de los iconos que pueden mostrarse seleccionados. */
 type CustomIconProps = IconProps & {
   selected?: boolean;
-  visible?: boolean;
 };
 
 // Icono del Logo
@@ -25,10 +24,6 @@ export const MailIcon = (props: IconProps) => (
 
 export const LockIcon = (props: IconProps) => (
   <Icon {...props} name="lock-outline" />
-);
-
-export const EyeIcon = ({ visible, ...props }: CustomIconProps) => (
-  <Icon {...props} name={visible ? "eye-off-outline" : "eye-outline"} />
 );
 
 export const PersonIcon = (props: IconProps) => (

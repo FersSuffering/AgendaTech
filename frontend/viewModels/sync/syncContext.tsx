@@ -90,6 +90,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const enCursoRef = useRef(false);
   const repetirRef = useRef(false);
   const avisoSesionMostradoRef = useRef(false);
+  const avisoErrorMostradoRef = useRef(false);
 
   useEffect(() => {
     idUsuarioRef.current = idUsuario;
@@ -158,6 +159,22 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
         if (resultado.rechazadas.length > 0) {
           avisarCambiosRechazados(resultado.rechazadas);
+        }
+
+        // El servidor no pudo guardar cambios: se conservan en el dispositivo,
+        // pero se avisa una vez (antes se quedaban sin enviar sin decir nada).
+        if (resultado.estado === "sincronizado") {
+          avisoErrorMostradoRef.current = false;
+        } else if (
+          resultado.estado === "error" &&
+          resultado.pendientes > 0 &&
+          !avisoErrorMostradoRef.current
+        ) {
+          avisoErrorMostradoRef.current = true;
+          Alert.alert(
+            "Cambios sin guardar en el servidor",
+            `${resultado.pendientes} cambio(s) siguen sin guardarse en el servidor. Se conservan en este dispositivo y se reintentará automáticamente. Si persiste, revisa que el servidor esté actualizado.`,
+          );
         }
 
         if (resultado.estado === "sesionExpirada") {

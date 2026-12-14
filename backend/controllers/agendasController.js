@@ -403,7 +403,7 @@ exports.obtenerAgendaCompleta = async (req, res) => {
     const [clases] = await pool.execute(
       `SELECT c.idClase, c.idAsignatura, CAST(c.dias AS CHAR) AS dias,
               c.horaInicio, c.horaFin, c.repeticion, c.fechaBase,
-              c.aula, c.nota
+              c.aula, c.nota, c.excepciones
        FROM clase c
        INNER JOIN asignatura a ON a.idAsignatura = c.idAsignatura
        INNER JOIN semestre s ON s.idSemestre = a.idSemestre
@@ -437,7 +437,8 @@ exports.obtenerAgendaCompleta = async (req, res) => {
 
     const [recordatorios] = await pool.execute(
       `SELECT idRecordatorio, idAgenda, nombre, color, repeticion,
-              fechaBase, horaVencimiento, prioridad, estado, archivado, vencido, nota
+              fechaBase, horaVencimiento, prioridad, estado, archivado, vencido, nota,
+              excepciones
        FROM recordatorio
        WHERE idAgenda = ?
        ORDER BY idRecordatorio`,
@@ -487,11 +488,12 @@ exports.crearRecordatorio = async (req, res) => {
     const [resultado] = await pool.execute(
       `INSERT INTO recordatorio
         (idAgenda, nombre, color, repeticion, fechaBase, horaVencimiento,
-         prioridad, estado, archivado, vencido, nota)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         prioridad, estado, archivado, vencido, nota, excepciones)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         idAgenda, datos.nombre, datos.color, datos.repeticion, datos.fechaBase,
         datos.horaVencimiento, datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.vencido ? 1 : 0, datos.nota,
+        datos.excepciones,
       ],
     );
 

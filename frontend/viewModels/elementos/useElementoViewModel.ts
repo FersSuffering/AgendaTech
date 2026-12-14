@@ -3,7 +3,8 @@
  * Ambos comparten campos: nombre, nota, fecha, hora, prioridad, estado y
  * asignatura; el examen además tiene un tipo (Escrito, Oral o Práctico).
  */
-import { useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import { Alert } from "react-native";
 import type { Prioridad, TipoExamen } from "@/models/jerarquia";
 import {
@@ -15,6 +16,7 @@ import {
   crearTareaLocal,
   editarTareaLocal,
   listarAsignaturasElegibles,
+  obtenerAsignaturaElegible,
   obtenerTareaPorId,
   type AsignaturaElegible,
   type NuevaTarea,
@@ -46,6 +48,8 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
 
   const [asignaturas, setAsignaturas] = useState<AsignaturaElegible[]>([]);
   const [idAsignatura, setIdAsignatura] = useState<number | null>(null);
+  // Asignatura que ya tenía el elemento editado (puede ser de otro semestre).
+  const [asignaturaPropia, setAsignaturaPropia] = useState<AsignaturaElegible | null>(null);
   const [nombre, setNombre] = useState("");
   const [nota, setNota] = useState("");
   const [fechaVencimiento, setFechaVencimiento] = useState(() => fechaATexto(new Date()));
@@ -61,22 +65,25 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
   const [archivado, setArchivado] = useState(false);
   const [guardando, setGuardando] = useState(false);
 
-  // Asignaturas disponibles; al crear se propone la primera.
-  useEffect(() => {
-    if (idUsuario === undefined) return;
-    let activo = true;
-    (async () => {
-      try {
-        const lista = await listarAsignaturasElegibles(idUsuario);
-        if (!activo) return;
-        setAsignaturas(lista);
-        if (!editando) setIdAsignatura((actual) => actual ?? lista[0]?.idAsignatura ?? null);
-      } catch (error: any) {
-        Alert.alert("Error", error?.message || "No fue posible cargar las asignaturas.");
-      }
-    })();
-    return () => { activo = false; };
-  }, [idUsuario, editando]);
+  // Asignaturas disponibles; al crear se propone la primera. Se recargan al volver
+  // a la pantalla (p. ej. tras crear una asignatura desde el selector).
+  useFocusEffect(
+    useCallback(() => {
+      if (idUsuario === undefined) return;
+      let activo = true;
+      (async () => {
+        try {
+          const lista = await listarAsignaturasElegibles(idUsuario);
+          if (!activo) return;
+          setAsignaturas(lista);
+          if (!editando) setIdAsignatura((actual) => actual ?? lista[0]?.idAsignatura ?? null);
+        } catch (error: any) {
+          Alert.alert("Error", error?.message || "No fue posible cargar las asignaturas.");
+        }
+      })();
+      return () => { activo = false; };
+    }, [idUsuario, editando]),
+  );
 
   // Al editar, rellena el formulario con los datos guardados (solo una vez).
   useEffect(() => {
@@ -89,6 +96,10 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
           : await obtenerExamenPorId(idElemento);
         if (!activo || !e) return;
         setIdAsignatura(e.idAsignatura);
+        if (idUsuario !== undefined) {
+          const propia = await obtenerAsignaturaElegible(idUsuario, e.idAsignatura);
+          if (activo) setAsignaturaPropia(propia);
+        }
         setNombre(e.nombre);
         setNota(e.nota ?? "");
         setFechaVencimiento(textoAFecha(e.fechaVencimiento) ? e.fechaVencimiento : fechaATexto(new Date()));
@@ -102,7 +113,7 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
       }
     })();
     return () => { activo = false; };
-  }, [idElemento, tipoElemento]);
+  }, [idElemento, tipoElemento, idUsuario]);
 
   const guardar = async () => {
     const nombreLimpio = nombre.trim();
@@ -161,8 +172,14 @@ export function useElementoViewModel(tipoElemento: "Tarea" | "Examen", idElement
     }
   };
 
+  // Asignaturas del semestre activo, más la que ya tenía el elemento al editarlo.
+  const opciones =
+    asignaturaPropia && !asignaturas.some((a) => a.idAsignatura === asignaturaPropia.idAsignatura)
+      ? [asignaturaPropia, ...asignaturas]
+      : asignaturas;
+
   return {
-    editando, asignaturas, idAsignatura, setIdAsignatura, nombre, setNombre, nota, setNota,
+    editando, asignaturas: opciones, idAsignatura, setIdAsignatura, nombre, setNombre, nota, setNota,
     fechaVencimiento, setFechaVencimiento, horaVencimiento, setHoraVencimiento,
     prioridad, setPrioridad, tipoExamen, setTipoExamen,
     estadoMarcado, setEstadoMarcado, archivado, guardando, guardar,

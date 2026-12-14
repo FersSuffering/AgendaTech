@@ -1,6 +1,6 @@
 const pool = require("../config/database");
 const { esIdValido } = require("../utils/validaciones");
-const { validarTarea } = require("./tareasController");
+const { validarTarea, resolverAsignaturaNueva } = require("./tareasController");
 
 const TIPOS = ["Escrito", "Oral", "Practico"];
 
@@ -90,20 +90,24 @@ exports.editarExamen = async (req, res) => {
       return res.status(404).json({ mensaje: "Examen no encontrado." });
     }
 
+    const nueva = await resolverAsignaturaNueva(req.body, req.usuario.idUsuario);
+    if (nueva.error) return res.status(nueva.error.status).json({ mensaje: nueva.error.mensaje });
+
     await pool.execute(
       `UPDATE examen
-       SET nombre = ?, tipo = ?, fechaVencimiento = ?, horaVencimiento = ?,
+       SET idAsignatura = COALESCE(?, idAsignatura),
+           nombre = ?, tipo = ?, fechaVencimiento = ?, horaVencimiento = ?,
            prioridad = ?, estado = ?, archivado = ?, vencido = ?, nota = ?
        WHERE idExamen = ?`,
       [
-        datos.nombre, datos.tipo, datos.fechaVencimiento, datos.horaVencimiento,
+        nueva.idAsignatura, datos.nombre, datos.tipo, datos.fechaVencimiento, datos.horaVencimiento,
         datos.prioridad, datos.estado, datos.archivado ? 1 : 0, datos.vencido ? 1 : 0, datos.nota, idExamen,
       ],
     );
 
     return res.json({
       mensaje: "Examen actualizado correctamente.",
-      examen: { idExamen: Number(idExamen) },
+      examen: { idExamen: Number(idExamen), idAsignatura: nueva.idAsignatura },
     });
   } catch (error) {
     console.error("Error editando examen:", error);

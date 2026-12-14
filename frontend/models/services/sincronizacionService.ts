@@ -238,6 +238,7 @@ const datosParaServidor = (r: {
   nombre: string; color: string; repeticion: string; fechaBase: string;
   horaVencimiento: string; prioridad: string; estado: string; archivado: boolean | number;
   vencido: boolean | number; nota: string | null;
+  excepciones?: string | null;
 }) => ({
   nombre: r.nombre,
   color: r.color,
@@ -249,6 +250,7 @@ const datosParaServidor = (r: {
   archivado: !!r.archivado,
   vencido: !!r.vencido,
   nota: r.nota,
+  excepciones: r.excepciones ?? null,
 });
 
 /** Manejador de los semestres. Lee el estado local al enviar (gana lo último editado). */
@@ -428,8 +430,12 @@ const manejadorAsignatura: ManejadorEntidad = {
  * La operación se difiere SIN bloquear las demás de la cola.
  */
 class RutaNoDisponible extends Error {
-  constructor() {
+  /** Qué respondió el servidor (para el aviso en consola). */
+  detalle?: string;
+
+  constructor(detalle?: string) {
     super("El servidor aún no tiene habilitada esta función.");
+    this.detalle = detalle;
     Object.setPrototypeOf(this, RutaNoDisponible.prototype);
     this.name = "RutaNoDisponible";
   }
@@ -459,6 +465,23 @@ const conRutaDisponible = async <T,>(llamada: () => Promise<T>): Promise<T> => {
     }
     throw error;
   }
+};
+
+/**
+ * Comprueba que el servidor aplicó lo que se le envió. Un servidor anterior
+ * (sin reconstruir) responde 200 pero ignora `idAsignatura` y `excepciones`; si
+ * no se detecta, la siguiente descarga deshace el cambio sin avisar. Aquí la
+ * operación se difiere: el cambio local se conserva y la app avisa.
+ */
+const exigirEco = (cumple: boolean, respuesta?: unknown): void => {
+  if (!cumple) {
+    throw new RutaNoDisponible(`el servidor respondió sin aplicar el cambio: ${JSON.stringify(respuesta)}`);
+  }
+};
+const eco = (respuesta: unknown, entidad: string): Record<string, unknown> | null => {
+  const r = respuesta as Record<string, unknown> | null | undefined;
+  const dentro = r && typeof r === "object" ? r[entidad] : null;
+  return dentro && typeof dentro === "object" ? (dentro as Record<string, unknown>) : null;
 };
 
 /** Manejador de los recordatorios. Lee el estado local al enviar. */
@@ -581,9 +604,14 @@ const manejadorTarea: ManejadorEntidad = {
       case "editar": {
         if (tarea.eliminada || tarea.idServidor == null) return;
         const idServidor = tarea.idServidor;
-        await conRutaDisponible(() =>
-          editarTarea(idServidor, datosElementoParaServidor(tarea)),
+        const idAsignatura = await obtenerAsignaturaServidorDeTarea(operacion.idLocal);
+        const respuesta = await conRutaDisponible(() =>
+          editarTarea(idServidor, {
+            ...datosElementoParaServidor(tarea),
+            ...(idAsignatura != null ? { idAsignatura } : {}),
+          }),
         );
+        if (idAsignatura != null) exigirEco(eco(respuesta, "tarea")?.idAsignatura === idAsignatura, respuesta);
         return;
       }
 
@@ -655,9 +683,15 @@ const manejadorExamen: ManejadorEntidad = {
       case "editar": {
         if (examen.eliminada || examen.idServidor == null) return;
         const idServidor = examen.idServidor;
-        await conRutaDisponible(() =>
-          editarExamen(idServidor, { ...datosElementoParaServidor(examen), tipo: examen.tipo }),
+        const idAsignatura = await obtenerAsignaturaServidorDeExamen(operacion.idLocal);
+        const respuesta = await conRutaDisponible(() =>
+          editarExamen(idServidor, {
+            ...datosElementoParaServidor(examen),
+            tipo: examen.tipo,
+            ...(idAsignatura != null ? { idAsignatura } : {}),
+          }),
         );
+        if (idAsignatura != null) exigirEco(eco(respuesta, "examen")?.idAsignatura === idAsignatura, respuesta);
         return;
       }
 
@@ -712,6 +746,7 @@ const manejadorClase: ManejadorEntidad = {
       fechaBase: clase.fechaBase,
       aula: clase.aula,
       nota: clase.nota,
+      excepciones: clase.excepciones ?? null,
     });
 
     switch (operacion.accion) {
@@ -735,7 +770,22 @@ const manejadorClase: ManejadorEntidad = {
       case "editar": {
         if (clase.eliminada || clase.idServidor == null) return;
         const idServidor = clase.idServidor;
-        await conRutaDisponible(() => editarClase(idServidor, datos()));
+        const idAsignatura = await obtenerAsignaturaServidorDeClase(operacion.idLocal);
+        const respuesta = await conRutaDisponible(() =>
+          editarClase(idServidor, {
+            ...datos(),
+            ...(idAsignatura != null ? { idAsignatura } : {}),
+          }),
+        );
+        {
+          const e = eco(respuesta, "clase");
+          const esperadas = datos().excepciones || null;
+          exigirEco(
+            e !== null && (e.excepciones || null) === esperadas &&
+              (idAsignatura == null || e.idAsignatura === idAsignatura),
+            respuesta,
+          );
+        }
         return;
       }
 
@@ -890,6 +940,12 @@ export const sincronizarDatos = async (
         await eliminarOperacion(operacion.idOperacion);
       } catch (error) {
         if (esRutaNoDisponible(error)) {
+          console.warn(
+            `Sync: el servidor no pudo aplicar ${operacion.accion} ${operacion.entidad} (#${operacion.idLocal})` +
+              ((error as RutaNoDisponible).detalle
+                ? ` (${(error as RutaNoDisponible).detalle}). Es una versión anterior del backend: docker compose build --no-cache backend && docker compose up -d`
+                : ". El backend no tiene esa ruta: docker compose build --no-cache backend && docker compose up -d"),
+          );
           await registrarFallo(operacion.idOperacion, (error as Error).message);
           diferidas.push(operacion.idOperacion);
           continue;
@@ -899,6 +955,9 @@ export const sincronizarDatos = async (
           if (error.estado === 401) return await terminar("sesionExpirada");
 
           if (error.estado >= 500) {
+            console.warn(
+              `Sync: el servidor falló al ${operacion.accion} ${operacion.entidad} (#${operacion.idLocal}): ${error.message}`,
+            );
             await registrarFallo(operacion.idOperacion, error.message);
             return await terminar("error");
           }

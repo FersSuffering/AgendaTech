@@ -7,8 +7,9 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert } from "react-native";
-import { armarSemana, inicioDeSemana, sumarDias } from "@/models/horarioSemanal";
+import { armarSemana, inicioDeSemana } from "@/models/horarioSemanal";
 import { listarClasesLocales, type ClaseListada } from "@/models/repositories/clasesRepository";
+import { sumarDias } from "@/utils/fechas";
 import { useAuth } from "@/viewModels/auth/authContext";
 import { useSync } from "@/viewModels/sync/syncContext";
 

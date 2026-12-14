@@ -76,6 +76,10 @@ export const sumarMeses = (fecha: Date, meses: number): Date => {
   return resultado;
 };
 
+/** Suma (o resta, si es negativo) días a una fecha; devuelve una fecha nueva. */
+export const sumarDias = (fecha: Date, dias: number): Date =>
+  new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate() + dias);
+
 /**
  * Convierte un texto `YYYY-MM-DD` en `DD/MM/AAAA` para mostrarlo.
  *

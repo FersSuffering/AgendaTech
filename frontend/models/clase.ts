@@ -6,6 +6,7 @@
  * comas, en orden de semana y sin repetir (`Lunes,Miercoles`).
  */
 import type { Repeticion } from "@/models/jerarquia";
+import { textoAFecha } from "@/utils/fechas";
 
 export const maxAula = 50;
 export const maxNotaClase = 2000;
@@ -21,7 +22,14 @@ export const DIAS_SEMANA = [
   { valor: "Domingo", etiqueta: "Dom", completo: "Domingo" },
 ] as const;
 
-export type DiaSemana = (typeof DIAS_SEMANA)[number]["valor"];
+/** `Martes` -> `los martes`; `Sabado` -> `los sábados` (para "todos los martes"). */
+export const nombreDiaPlural = (valor: string): string => {
+  const nombre = (DIAS_SEMANA.find((d) => d.valor === valor)?.completo ?? valor).toLowerCase();
+  return `los ${nombre.endsWith("s") ? nombre : `${nombre}s`}`;
+};
+
+/** ¿La clase tiene varios días? Entonces se puede eliminar o editar un solo día de la repetición. */
+export const claseTieneVariosDias = (c: { dias: string }): boolean => c.dias.split(",").length > 1;
 
 /** Datos que el usuario captura para crear una clase. */
 export interface DatosClase {
@@ -38,15 +46,26 @@ export interface DatosClase {
   nota: string | null;
 }
 
+/** Día de la semana (`Lunes`...`Domingo`) de una fecha `YYYY-MM-DD`; `null` si no es válida. */
+export const diaDeFecha = (texto: string): string | null => {
+  const fecha = textoAFecha(texto);
+  return fecha ? DIAS_SEMANA[(fecha.getDay() + 6) % 7].valor : null;
+};
+
+/**
+ * ¿La clase ocurre más de una vez (se repite, tiene varios días o salió de una
+ * repetición)? En ese caso eliminar o editar pregunta si es una sola instancia o todas.
+ */
+export const esClaseRepetida = (c: { repeticion: Repeticion; dias: string }): boolean =>
+  c.repeticion !== "Nula" || c.dias.split(",").length > 1;
+
+/** ¿La clase es el registro "base" de una repetición (no una instancia suelta)? */
+export const esClaseBase = (c: { repeticion: Repeticion; dias: string }): boolean =>
+  c.repeticion !== "Nula" || c.dias.split(",").length > 1;
+
 /** Quita repetidos y ordena los días como la semana; devuelve el texto `Lunes,Miercoles`. */
 export const diasATexto = (dias: readonly string[]): string =>
   DIAS_SEMANA.filter((d) => dias.includes(d.valor)).map((d) => d.valor).join(",");
-
-/** `Lunes,Miercoles` -> `Lun, Mié` (o los nombres completos). */
-export const diasParaMostrar = (texto: string, completo = false): string =>
-  DIAS_SEMANA.filter((d) => texto.split(",").includes(d.valor))
-    .map((d) => (completo ? d.completo : d.etiqueta))
-    .join(", ");
 
 /**
  * Valida los datos de una clase con las mismas reglas del servidor.

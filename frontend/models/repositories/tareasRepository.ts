@@ -14,7 +14,7 @@ import type { Estado, Prioridad, Tarea } from "@/models/jerarquia";
 import { calcularVencido } from "@/models/vencimiento";
 
 export interface NuevaTarea {
-  /** Identificador LOCAL de la asignatura. Al editar no cambia (se ignora). */
+  /** Identificador LOCAL de la asignatura (al editar se puede cambiar). */
   idAsignatura: number;
   nombre: string;
   nota: string | null;
@@ -63,8 +63,8 @@ export interface AsignaturaElegible {
 }
 
 /**
- * Asignaturas de la agenda activa (de todos sus semestres; primero las del
- * semestre activo), para elegir a cuál pertenece una tarea.
+ * Asignaturas del semestre ACTIVO de la agenda activa, para elegir a cuál
+ * pertenece una tarea, un examen o una clase.
  */
 export const listarAsignaturasElegibles = async (idUsuario: number): Promise<AsignaturaElegible[]> => {
   const db = await obtenerBaseDatos();
@@ -74,9 +74,28 @@ export const listarAsignaturasElegibles = async (idUsuario: number): Promise<Asi
      INNER JOIN semestre m ON m.idSemestre = s.idSemestre
      INNER JOIN agenda a ON a.idAgenda = m.idAgenda
      WHERE a.idUsuario = ? AND a.estatus = 1
-       AND s.eliminada = 0 AND m.eliminada = 0
-     ORDER BY m.estatus DESC, m.nombre COLLATE NOCASE, s.nombre COLLATE NOCASE`,
+       AND s.eliminada = 0 AND m.eliminada = 0 AND m.estatus = 1
+     ORDER BY s.nombre COLLATE NOCASE`,
     [idUsuario],
+  );
+};
+
+/**
+ * Una asignatura del usuario, sea o no del semestre activo. Sirve para seguir
+ * mostrando en el selector la que ya tiene un elemento que se edita.
+ */
+export const obtenerAsignaturaElegible = async (
+  idUsuario: number,
+  idAsignatura: number,
+): Promise<AsignaturaElegible | null> => {
+  const db = await obtenerBaseDatos();
+  return db.getFirstAsync<AsignaturaElegible>(
+    `SELECT s.idAsignatura, s.nombre, s.color, m.nombre AS semestre
+     FROM asignatura s
+     INNER JOIN semestre m ON m.idSemestre = s.idSemestre
+     INNER JOIN agenda a ON a.idAgenda = m.idAgenda
+     WHERE s.idAsignatura = ? AND a.idUsuario = ? AND s.eliminada = 0`,
+    [idAsignatura, idUsuario],
   );
 };
 
@@ -160,7 +179,7 @@ const obtenerDelUsuario = async (db: BaseDatos, idUsuario: number, idTarea: numb
 };
 
 /**
- * Cambia los datos de una tarea y la encola. La asignatura no cambia.
+ * Cambia los datos de una tarea (incluida su asignatura) y la encola.
  * Si aún no se creó en el servidor, la creación pendiente leerá los datos
  * nuevos al enviarse, así que no se agrega otra operación.
  */
@@ -174,14 +193,15 @@ export const editarTareaLocal = (
 
     await db.withTransactionAsync(async () => {
       await obtenerDelUsuario(db, idUsuario, idTarea);
+      await verificarAsignatura(db, idUsuario, datos.idAsignatura);
 
       await db.runAsync(
         `UPDATE tarea
-         SET nombre = ?, fechaVencimiento = ?, horaVencimiento = ?, prioridad = ?,
+         SET idAsignatura = ?, nombre = ?, fechaVencimiento = ?, horaVencimiento = ?, prioridad = ?,
              estado = ?, archivado = COALESCE(?, archivado), vencido = ?, nota = ?
          WHERE idTarea = ?`,
         [
-          datos.nombre, datos.fechaVencimiento, datos.horaVencimiento, datos.prioridad,
+          datos.idAsignatura, datos.nombre, datos.fechaVencimiento, datos.horaVencimiento, datos.prioridad,
           datos.estado, datos.archivado === undefined ? null : datos.archivado ? 1 : 0,
           calcularVencido(datos.estado, datos.fechaVencimiento, datos.horaVencimiento),
           datos.nota, idTarea,
