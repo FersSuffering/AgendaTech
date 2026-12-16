@@ -59,7 +59,10 @@
         }
       },
       "eas": {
-        "projectId": "f2bb7417-5066-4911-b891-040c85a41ce8"
+        "projectId": "f2bb7417-5066-4911-b891-040c85a41ce8",
+        "env": {
+          "EXPO_PUBLIC_API_URL": "https://observant-country-garage.ngrok-free.dev"
+        }
       }
     },
     "owner": "ferssuffering"

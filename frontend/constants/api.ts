@@ -12,5 +12,5 @@
 
 /** URL base del servidor, sin diagonal final. */
 export const URL_BASE_API: string = (
-  process.env.EXPO_PUBLIC_API_URL ?? "http://192.168.100.52"
+  process.env.EXPO_PUBLIC_API_URL ?? "https://observant-country-garage.ngrok-free.dev"
 ).replace(/\/+$/, "");
