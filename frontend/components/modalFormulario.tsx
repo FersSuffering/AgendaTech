@@ -1,7 +1,8 @@
-import { Button, Modal, Text } from "@ui-kitten/components";
+import { Button, Text } from "@ui-kitten/components";
 import type { ReactNode } from "react";
 import {
   KeyboardAvoidingView,
+  Modal,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -31,6 +32,11 @@ interface ModalFormularioProps {
  * - Al abrir el teclado, el contenido se reduce y se vuelve a centrar en el
  *   espacio libre, en vez de salirse de la pantalla.
  *
+ * Usa el `Modal` nativo de React Native (no el de UI Kitten): el de UI Kitten se
+ * dibuja en la raíz de la app y queda DETRÁS de las pantallas presentadas como modal
+ * (por ejemplo, Asignaturas abierta desde el formulario de una tarea), de modo que
+ * "no pasaba nada" al intentar abrirlo.
+ *
  * @param props.visible - Indica si el modal está visible.
  * @param props.titulo - Título del formulario.
  * @param props.textoGuardar - Texto del botón principal.
@@ -53,9 +59,12 @@ export default function ModalFormulario({
   return (
     <Modal
       visible={visible}
-      backdropStyle={styles.fondo}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onCerrar}
     >
-      {/* Tamaño explícito: el modal de UI Kitten no le da alto a su contenido. */}
+      <View style={[styles.fondo, { width, height }]}>
       <KeyboardAvoidingView
         behavior="padding"
         style={[styles.teclado, { width, height }]}
@@ -96,12 +105,14 @@ export default function ModalFormulario({
         </View>
         <AvisoHost />
       </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   fondo: {
+    flex: 1,
     backgroundColor: "rgba(30, 25, 50, 0.42)",
   },
 

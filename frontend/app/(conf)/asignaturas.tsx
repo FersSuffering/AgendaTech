@@ -5,6 +5,7 @@
 import { Button, Text } from "@ui-kitten/components";
 import { ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import AvisoHost from "@/components/avisoHost";
 import ModalAsignatura from "@/components/asignaturas/modalAsignatura";
 import TarjetaAsignatura from "@/components/asignaturas/tarjetaAsignatura";
 import { BackIcon, PlusIcon } from "@/components/icons";
@@ -111,6 +112,9 @@ export default function AsignaturasView() {
         onCerrar={cerrarModal}
         onGuardar={guardarAsignatura}
       />
+
+      {/* Avisos de esta pantalla: si se abrió desde un formulario (modal nativo), el aviso debe dibujarse aquí y no en el formulario que quedó debajo. */}
+      <AvisoHost />
     </SafeAreaView>
   );
 }

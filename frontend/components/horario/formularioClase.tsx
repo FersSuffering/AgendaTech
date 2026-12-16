@@ -3,9 +3,10 @@ import AvisoHost from "@/components/avisoHost";
 import { Button, Text } from "@ui-kitten/components";
 import DateTimePicker, { type DateTimePickerChangeEvent } from "@react-native-community/datetimepicker";
 import {
-  KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View,
+  KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { abrirSelectorHoraAndroid } from "@/utils/selectorHora";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   BackIcon, CheckIcon, ChevronDownIcon, ClockIcon, DeleteIcon, PlusIcon, RepeatIcon, SaveIcon,
@@ -60,7 +61,7 @@ export default function FormularioClase() {
    * (Inicio o Fin). En Android es un diálogo nativo, así que no ocupa espacio.
    */
   const selectorDeHora = (cual: "inicio" | "fin") => {
-    if (selectorHora !== cual) return null;
+    if (Platform.OS !== "ios" || selectorHora !== cual) return null;
 
     const selector = (
       <DateTimePicker
@@ -143,7 +144,7 @@ export default function FormularioClase() {
         </View>
 
         <Text style={styles.etiqueta}>Hora de Inicio</Text>
-        <Pressable style={styles.selectorPersonalizado} onPress={() => setSelectorHora("inicio")}>
+        <Pressable style={styles.selectorPersonalizado} onPress={() => (Platform.OS === "ios" ? setSelectorHora("inicio") : abrirSelectorHoraAndroid(horaInicio, setHoraInicio))}>
           <ClockIcon fill={Color.primary} style={styles.iconoSelector} />
           <Text style={styles.valorSelector}>{formatearHora(aSQL(horaInicio))}</Text>
           <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />
@@ -151,7 +152,7 @@ export default function FormularioClase() {
         {selectorDeHora("inicio")}
 
         <Text style={styles.etiqueta}>Hora de Fin</Text>
-        <Pressable style={styles.selectorPersonalizado} onPress={() => setSelectorHora("fin")}>
+        <Pressable style={styles.selectorPersonalizado} onPress={() => (Platform.OS === "ios" ? setSelectorHora("fin") : abrirSelectorHoraAndroid(horaFin, setHoraFin))}>
           <ClockIcon fill={Color.primary} style={styles.iconoSelector} />
           <Text style={styles.valorSelector}>{formatearHora(aSQL(horaFin))}</Text>
           <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />
@@ -206,7 +207,8 @@ export default function FormularioClase() {
       </View>
       </KeyboardAvoidingView>
 
-      <Modal visible={menu !== null} transparent animationType="fade" onRequestClose={cerrar}>
+      {/* Selector dibujado dentro de la pantalla (no con Modal nativo): en iPhone, un Modal nativo deja de abrir tras navegar a otra pantalla y volver. */}
+      {menu !== null && (
         <Pressable style={styles.fondoModal} onPress={cerrar}>
           <Pressable style={styles.contenidoModal} onPress={(e) => e.stopPropagation()}>
             <Text category="h6" style={styles.tituloModal}>
@@ -249,7 +251,7 @@ export default function FormularioClase() {
             <Button appearance="ghost" onPress={cerrar} style={styles.cerrarModal}>Cancelar</Button>
           </Pressable>
         </Pressable>
-      </Modal>
+      )}
       {dialogo}
       <AvisoHost />
     </SafeAreaView>
@@ -289,7 +291,7 @@ const styles = StyleSheet.create({
   selectorHora: { backgroundColor: Color.inputBackground, borderRadius: 15, padding: 10, marginBottom: 18, alignItems: "center" },
   pie: { paddingHorizontal: 22, paddingVertical: 14, borderTopWidth: 1, borderTopColor: Color.border },
   botonGuardar: { borderRadius: 18, backgroundColor: Color.primary, borderColor: Color.primary },
-  fondoModal: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "center", padding: 25 },
+  fondoModal: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, elevation: 10, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "center", padding: 25 },
   contenidoModal: { backgroundColor: Color.white, borderRadius: 22, padding: 20, elevation: 8 },
   tituloModal: { color: Color.text, fontWeight: "bold", marginBottom: 14 },
   opcion: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: Color.border },

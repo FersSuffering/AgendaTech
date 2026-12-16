@@ -129,13 +129,15 @@ npm start       # producción
 
 ### 3. Frontend (Expo Go)
 
-1. Crea `frontend/.env` con la dirección del servidor: la IP de tu PC en la red Wi-Fi, sin puerto (nginx usa el 80). El teléfono y la PC deben estar en la misma red.
+1. Crea `frontend/.env` con la dirección del servidor: 
+
+   1. La IP de tu PC en la red Wi-Fi, sin puerto (nginx usa el 80). El teléfono y la PC deben estar en la misma red.
 
    ```
-   EXPO_PUBLIC_API_URL=http://192.168.1.50
+   EXPO_PUBLIC_API_URL=http://TU_IP_LOCALHOST
    ```
 
-   Si no se define, se usa el valor de respaldo de `frontend/constants/api.ts`.
+   Si no se define, se usa el valor de respaldo de `frontend/constants/api.ts`. Cambia la IP por la de tu PC también en ese archivo.
 
 2. Instala y arranca (tras cambiar el `.env`, usa `-c` para limpiar la caché):
 

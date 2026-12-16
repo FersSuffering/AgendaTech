@@ -5,7 +5,6 @@
 import { Layout, Text } from "@ui-kitten/components";
 import {
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -38,7 +37,7 @@ export default function RecuperarView() {
     <Layout style={styles.contenedor}>
       <KeyboardAvoidingView
         style={styles.teclado}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior="padding"
       >
         <ScrollView
           contentContainerStyle={styles.contenidoScroll}

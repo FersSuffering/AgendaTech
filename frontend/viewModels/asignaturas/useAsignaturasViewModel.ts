@@ -137,12 +137,19 @@ export function useAsignaturasViewModel() {
     setModalVisible(true);
   };
 
-  // Al llegar con `?crear=1`, abre el modal de crear una vez que se conoce el semestre activo.
+  // Al llegar con `?crear=1`, primero se muestra la pantalla de Asignaturas y, cuando termina
+  // la transición (y se conoce el semestre activo), se abre el modal de crear. Abrirlo antes
+  // no funciona: un Modal no puede mostrarse mientras la pantalla aún se está presentando.
   useEffect(() => {
-    if (crearPendienteRef.current && semestre) {
+    if (!crearPendienteRef.current || !semestre) return;
+
+    const temporizador = setTimeout(() => {
+      if (!crearPendienteRef.current) return;
       crearPendienteRef.current = false;
       abrirCrear();
-    }
+    }, 600);
+
+    return () => clearTimeout(temporizador);
   }, [semestre]);
 
   /**

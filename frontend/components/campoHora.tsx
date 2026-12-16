@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { ChevronDownIcon, ClockIcon } from "@/components/icons";
 import { Color } from "@/constants/theme";
+import { abrirSelectorHoraAndroid } from "@/utils/selectorHora";
 
 interface CampoHoraProps {
   label: string;
@@ -49,7 +50,7 @@ export default function CampoHora({ label, valor, onCambiar, style }: CampoHoraP
 
       <Pressable
         style={styles.selector}
-        onPress={() => setAbierto(true)}
+        onPress={() => (Platform.OS === "ios" ? setAbierto(true) : abrirSelectorHoraAndroid(valor, onCambiar))}
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${texto}`}
       >
@@ -58,7 +59,7 @@ export default function CampoHora({ label, valor, onCambiar, style }: CampoHoraP
         <ChevronDownIcon fill={Color.secondaryText} style={styles.flecha} />
       </Pressable>
 
-      {abierto && (
+      {abierto && Platform.OS === "ios" && (
         <View style={styles.selectorHora}>
           <DateTimePicker
             value={valor}

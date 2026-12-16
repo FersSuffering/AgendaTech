@@ -5,7 +5,7 @@
  * (archivo `frontend/.env`, ver `.env.example`). Si no existe, se usa el valor
  * de respaldo de abajo.
  * - Desarrollo (Expo Go): IP de tu PC en la red Wi-Fi, sin puerto (nginx usa el 80).
- * - Producción: URL del servidor, idealmente con HTTPS.
+ * - Simulación de Producción: URL del servidor, idealmente con HTTPS.
  *
  * Tras cambiar el archivo `.env`, reinicia Expo con `npx expo start -c`.
  */

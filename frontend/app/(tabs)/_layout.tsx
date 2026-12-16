@@ -1,7 +1,8 @@
 import { BottomNavigation, BottomNavigationTab, Text } from "@ui-kitten/components";
 import { Redirect, Tabs, useRouter } from "expo-router";
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   BellIcon, CalendarIcon, ClassIcon, ExamIcon, HomeIcon, PlannerIcon, PlusIcon, SettingsIcon, TaskIcon,
 } from "@/components/icons";
@@ -19,6 +20,9 @@ export default function TabsLayout() {
   const proteccion = useProteccionSesion();
   const router = useRouter();
   const [menuAgregar, setMenuAgregar] = useState(false);
+  const { bottom } = useSafeAreaInsets();
+  // En Android la barra de navegación del teléfono (botones o gestos) tapa la parte baja: se respeta su alto.
+  const margenInferior = Platform.OS === "android" ? bottom : 0;
 
   if (proteccion === "esperar") return null;
   if (proteccion === "iniciarSesion") return <Redirect href="/login" />;
@@ -29,7 +33,7 @@ export default function TabsLayout() {
         screenOptions={{ headerShown: false }}
         tabBar={({ state, navigateToTab }) => (
           <BottomNavigation
-            style={styles.barraNavegacion}
+            style={[styles.barraNavegacion, Platform.OS === "android" && { paddingBottom: 10 + margenInferior }]}
             selectedIndex={state.index >= 2 ? state.index + 1 : state.index}
             onSelect={(indice) => {
               if (indice === 2) {
@@ -60,7 +64,7 @@ export default function TabsLayout() {
 
       <Modal visible={menuAgregar} transparent animationType="fade" onRequestClose={() => setMenuAgregar(false)}>
         <Pressable style={styles.fondoMenu} onPress={() => setMenuAgregar(false)}>
-          <Pressable style={styles.menuAgregar} onPress={(evento) => evento.stopPropagation()}>
+          <Pressable style={[styles.menuAgregar, Platform.OS === "android" && { paddingBottom: 20 + margenInferior }]} onPress={(evento) => evento.stopPropagation()}>
             <Text category="h6" style={styles.tituloMenu}>Agregar</Text>
             {OPCIONES_AGREGAR.map(({ nombre, Icono }) => (
               <Pressable

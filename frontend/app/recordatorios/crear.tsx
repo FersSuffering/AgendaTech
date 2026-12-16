@@ -6,6 +6,7 @@ import {
   KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { abrirSelectorHoraAndroid } from "@/utils/selectorHora";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   BackIcon, CheckIcon, ChevronDownIcon, ClockIcon, FlagIcon, PlusIcon, RepeatIcon, SaveIcon,
@@ -109,12 +110,12 @@ export default function CrearRecordatorioView() {
         <CampoFecha label="Fecha" valor={fechaBase} onCambiar={setFechaBase} />
 
         <Text style={styles.etiqueta}>Hora de Vencimiento</Text>
-        <Pressable style={styles.selectorPersonalizado} onPress={() => setMostrarHora(true)}>
+        <Pressable style={styles.selectorPersonalizado} onPress={() => (Platform.OS === "ios" ? setMostrarHora(true) : abrirSelectorHoraAndroid(horaVencimiento, setHoraVencimiento))}>
           <ClockIcon fill={Color.primary} style={styles.iconoSelector} />
           <Text style={styles.valorSelector}>{formatoHora}</Text>
           <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />
         </Pressable>
-        {mostrarHora && (
+        {mostrarHora && Platform.OS === "ios" && (
           <View style={styles.selectorHora}>
             <DateTimePicker
               value={horaVencimiento}

@@ -3,9 +3,10 @@ import AvisoHost from "@/components/avisoHost";
 import { Button, CheckBox, Input, Text } from "@ui-kitten/components";
 import DateTimePicker, { type DateTimePickerChangeEvent } from "@react-native-community/datetimepicker";
 import {
-  KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View,
+  KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { abrirSelectorHoraAndroid } from "@/utils/selectorHora";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   BackIcon, CheckIcon, ChevronDownIcon, ClockIcon, ExamIcon, FlagIcon, PlusIcon, SaveIcon,
@@ -130,12 +131,12 @@ export default function FormularioElemento({ tipo }: Props) {
         <CampoFecha label="Fecha" valor={fechaVencimiento} onCambiar={setFechaVencimiento} />
 
         <Text style={styles.etiqueta}>Hora de Vencimiento</Text>
-        <Pressable style={styles.selectorPersonalizado} onPress={() => setMostrarHora(true)}>
+        <Pressable style={styles.selectorPersonalizado} onPress={() => (Platform.OS === "ios" ? setMostrarHora(true) : abrirSelectorHoraAndroid(horaVencimiento, setHoraVencimiento))}>
           <ClockIcon fill={Color.primary} style={styles.iconoSelector} />
           <Text style={styles.valorSelector}>{formatoHora}</Text>
           <ChevronDownIcon fill={Color.secondaryText} style={styles.iconoFlecha} />
         </Pressable>
-        {mostrarHora && (
+        {mostrarHora && Platform.OS === "ios" && (
           <View style={styles.selectorHora}>
             <DateTimePicker
               value={horaVencimiento}
@@ -192,7 +193,8 @@ export default function FormularioElemento({ tipo }: Props) {
       </View>
       </KeyboardAvoidingView>
 
-      <Modal visible={menu !== null} transparent animationType="fade" onRequestClose={cerrar}>
+      {/* Selector dibujado dentro de la pantalla (no con Modal nativo): en iPhone, un Modal nativo deja de abrir tras navegar a otra pantalla y volver. */}
+      {menu !== null && (
         <Pressable style={styles.fondoModal} onPress={cerrar}>
           <Pressable style={styles.contenidoModal} onPress={(e) => e.stopPropagation()}>
             <Text category="h6" style={styles.tituloModal}>
@@ -242,7 +244,7 @@ export default function FormularioElemento({ tipo }: Props) {
             <Button appearance="ghost" onPress={cerrar} style={styles.cerrarModal}>Cancelar</Button>
           </Pressable>
         </Pressable>
-      </Modal>
+      )}
       <AvisoHost />
     </SafeAreaView>
   );
@@ -274,7 +276,7 @@ const styles = StyleSheet.create({
   selectorHora: { backgroundColor: Color.inputBackground, borderRadius: 15, padding: 10, marginBottom: 18, alignItems: "center" },
   pie: { paddingHorizontal: 22, paddingVertical: 14, borderTopWidth: 1, borderTopColor: Color.border },
   botonGuardar: { borderRadius: 18, backgroundColor: Color.primary, borderColor: Color.primary },
-  fondoModal: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "center", padding: 25 },
+  fondoModal: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, elevation: 10, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "center", padding: 25 },
   contenidoModal: { backgroundColor: Color.white, borderRadius: 22, padding: 20, elevation: 8 },
   tituloModal: { color: Color.text, fontWeight: "bold", marginBottom: 14 },
   opcion: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: Color.border },
